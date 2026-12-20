@@ -1,31 +1,14 @@
-import sqlite3
+from src.db import V1_DB, connect
+from src.queries import load
 
-conn = sqlite3.connect("data/sentinel.db")
+conn = connect(V1_DB)
 cursor = conn.cursor()
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS cloudshield_status (
-    id INTEGER PRIMARY KEY,
-    alerts_count INTEGER,
-    timestamp TEXT
-)
-""")
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS autopilot_status (
-    id INTEGER PRIMARY KEY,
-    datasets_profiled INTEGER,
-    timestamp TEXT
-)
-""")
+cursor.execute(load("v1_create_cloudshield_status"))
+cursor.execute(load("v1_create_autopilot_status"))
 
-cursor.execute(
-    "INSERT INTO cloudshield_status (alerts_count, timestamp)"
-    "VALUES (12, datetime('now'))"
-)
-cursor.execute(
-    "INSERT INTO autopilot_status (datasets_profiled, timestamp)"
-    "VALUES (5, datetime('now'))"
-)
+cursor.execute(load("v1_insert_cloudshield_status"))
+cursor.execute(load("v1_insert_autopilot_status"))
 
 conn.commit()
 conn.close()

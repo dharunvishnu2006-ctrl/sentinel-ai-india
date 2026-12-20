@@ -13,3 +13,4 @@ sentinel.log
 *.egg-info/
 data/sentinel_large.db
 models/
+data/fleet.db

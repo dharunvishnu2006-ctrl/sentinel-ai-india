@@ -1,22 +1,20 @@
 from flask import Flask, jsonify
-import sqlite3
+
+from src.db import V1_DB, connect
+from src.queries import load
 
 app = Flask(__name__)
 
 
 @app.route("/status")
 def status():
-    conn = sqlite3.connect("data/sentinel.db")
+    conn = connect(V1_DB)
     cursor = conn.cursor()
 
-    cursor.execute(
-        "SELECT alerts_count FROM cloudshield_status ORDER BY id DESC LIMIT 1"
-    )
+    cursor.execute(load("v1_latest_alerts"))
     cloudshield = cursor.fetchone()
 
-    cursor.execute(
-        "SELECT datasets_profiled FROM autopilot_status ORDER BY id DESC LIMIT 1"
-    )
+    cursor.execute(load("v1_latest_datasets"))
     autopilot = cursor.fetchone()
     conn.close()
 

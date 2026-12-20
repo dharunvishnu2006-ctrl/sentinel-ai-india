@@ -1,6 +1,8 @@
 import streamlit as st
 
+from src.bootstrap import ensure_fleet_db
 from src.brand import BRAND, current_version
+from src.db import fleet_db_path
 from src.home_data import system_healthy
 from src.logging_setup import setup_logging
 
@@ -13,11 +15,20 @@ COMING_NEXT = [
 
 setup_logging()
 
+
+@st.cache_resource
+def fleet_ready(path: str) -> dict[str, int]:
+    # Build fleet memory once per process.
+    return ensure_fleet_db(path)
+
+
 st.set_page_config(page_title=BRAND.name, page_icon="🛰", layout="wide")
+fleet_ready(str(fleet_db_path()))
 
 pages = [
     st.Page("views/home.py", title="Home", default=True),
     st.Page("views/command_centre.py", title="Command Centre"),
+    st.Page("views/fleet.py", title="Fleet"),
     st.Page("views/evolution.py", title="Evolution"),
     st.Page("views/about.py", title="About"),
 ]

@@ -70,6 +70,71 @@ timestamps required to be timezone-aware.
 - Mocked tests verify our own logic correctly but cannot catch
   changes in the real CloudShield/AutoPilot API contracts.
 
+## v2 B1 — Fleet memory (SQLite)
+
+Schema: `db/schema.sql`, ER diagram: `docs/er.md`. The fleet lives in
+`data/fleet.db` (git-ignored). The app builds it at start through
+`ensure_fleet_db()`. The v1.1 tables stay in `data/sentinel.db`, which
+is unchanged (sha256 e7151fee…bc38e before and after B1).
+
+### Two duration measures
+
+| Name | Definition | Used by |
+|---|---|---|
+| `lead_time_s` | `created_at` → `finished_at`, queue wait included | SLA grade, breaches by hour, the ~3% breach tuning |
+| `run_time_s` | `started_at` → `finished_at`, time on the agent | slowest 10, per-agent average and max run time |
+
+Both are `unixepoch(b) - unixepoch(a)`, exact whole seconds.
+`julianday` was rejected because its floating-point arithmetic can turn
+60 s into 59.99999 s, which lands on the wrong side of a grade
+boundary. Grades: SLA_OK < 60 s, SLA_WARN < 300 s, otherwise
+SLA_BREACH. Only finished tasks are graded, failed ones included.
+
+### Measured (seed 2026)
+
+- Standard fleet (`python scripts/seed_fleet.py`): 200 agents,
+  10,092 tasks, 10,092 routing_log rows, 2,000 incidents, 1,209
+  status-history rows, 1,209 events. File size 2,813,952 bytes. Seed
+  time 0.57 s.
+- SLA on lead_time_s: 6,803 OK, 2,988 WARN, 295 BREACH. Breach rate
+  2.92%, tuned with `RUN_SIGMA = 1.35`. Sweep: 1.25 → 2.29%,
+  1.30 → 2.62%, 1.35 → 2.92%, 1.40 → 3.26%.
+- 193 of 200 agents are active at the anchor time 2026-12-14 00:00 UTC.
+  6 tasks are still open, and all 6 have been queued over 5 minutes
+  (the stall in the final 45 minutes).
+- Large fleet (`--large`): 100,682 tasks, 50,000 incidents, 2,153
+  status-history rows. File size 30,584,832 bytes. Seed time 5.36 s.
+  Breach rate 2.47%, lower because its 60 rack outages produce more
+  fast failures.
+- Python filter vs SQL WHERE, 10,000 rows, `status = 'failed'`, median
+  of 50 runs: Python 12.86 ms, WHERE 2.09 ms, so WHERE is 6.1x faster.
+  Both keep 135 rows.
+- Spec checks: deleting agent 1 (it has tasks) raises IntegrityError
+  "FOREIGN KEY constraint failed". `status_at` two hours ago returns the
+  old status ("active"; "offline" now). `finished_at != NULL` returns 0
+  rows; `IS NULL` returns 6 (the open tasks).
+
+### Trade-offs
+
+- Separate `fleet.db`: the demo builds its own data and the tracked v1.1
+  database never changes. The cost is two database files.
+- Status as SCD Type 2: full history and point-in-time questions, at the
+  cost of one extra row per change. The rule "never update the status
+  value" is held by `src/status.py`, by a test that traces the SQL, and
+  by a partial unique index (one current row per agent). The trigger
+  that would also block it waits for Batch 5.
+- Queries keep to one table plus subqueries (`IN`, derived tables).
+  Agent names are joined in Python, because JOINs arrive in B2.
+
+### Known limits
+
+- `agents.capabilities` and `incidents.signals` are lists stored as
+  text, not child tables.
+- Messy agent names (spaces, capitals) are stored raw and shown raw.
+- Black (88) re-joins lines wrapped at 76. B1 code avoids this with
+  magic trailing commas and shorter expressions; the repo-wide setting
+  is still open (see Later).
+
 ## Target look
 
 ![Target look](design/target_look.png)

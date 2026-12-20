@@ -1,0 +1,67 @@
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from src import fleet_data
+from src.fleet_data import FLEET_CHART_HEIGHT, SYNTHETIC_CAPTION
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = str(ROOT / "views" / "fleet.py")
+
+
+def _run_fleet_page():
+    at = AppTest.from_file(PAGE, default_timeout=60)
+    at.run()
+    assert not at.exception
+    return at
+
+
+def test_fleet_bar_charts_fixed_height():
+    calls = []
+    real = st.bar_chart
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    with patch("streamlit.bar_chart", spy):
+        _run_fleet_page()
+    assert FLEET_CHART_HEIGHT == 220
+    assert calls
+    for kwargs in calls:
+        assert kwargs.get("height") == 220
+
+
+def test_fleet_panels_carry_synthetic_caption():
+    at = _run_fleet_page()
+    captions = [c.value for c in at.caption]
+    assert len(at.subheader) == 4
+    assert captions.count(SYNTHETIC_CAPTION) == len(at.subheader)
+
+
+def test_fleet_cards_match_database():
+    at = _run_fleet_page()
+    shown = {m.label: m.value for m in at.metric}
+    with closing(fleet_data.open_fleet()) as conn:
+        cards = fleet_data.sla_cards(conn)
+    assert shown["SLA_OK (< 60 s)"] == str(cards["SLA_OK"])
+    assert shown["SLA_WARN (< 300 s)"] == str(cards["SLA_WARN"])
+    assert shown["SLA_BREACH (≥ 300 s)"] == str(cards["SLA_BREACH"])
+    assert shown["Breach rate"] == f"{cards['breach_rate_pct']}%"
+    assert shown["Active agents"] == str(cards["active_agents"])
+
+
+def test_fleet_data_loaders():
+    with closing(fleet_data.open_fleet()) as conn:
+        slowest = fleet_data.slowest_agents(conn)
+        queue = fleet_data.queued_tasks(conn)
+        by_hour = fleet_data.breaches_by_hour(conn)
+    assert list(slowest) == ["Agent", "Runs", "Avg run_time_s"]
+    assert len(slowest["Agent"]) == 10
+    assert list(queue)[0] == "Task" and "Queued (s)" in queue
+    assert all(s > 300 for s in queue["Queued (s)"])
+    assert by_hour["Hour (UTC)"] == list(range(24))
+    assert sum(by_hour["Breaches"]) > 0

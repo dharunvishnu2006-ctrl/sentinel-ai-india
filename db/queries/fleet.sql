@@ -1,0 +1,36 @@
+-- Fleet questions for the dashboard. :now is a bound time.
+-- run_time_s = started_at -> finished_at (time on the agent).
+
+-- name: active_agents
+SELECT id, name, kind, rack, supervisor_id
+FROM agents
+WHERE id IN (
+    SELECT agent_id
+    FROM agent_status_history
+    WHERE is_current = 1 AND status = 'active'
+)
+ORDER BY id;
+
+-- name: agent_names
+SELECT id, name
+FROM agents
+ORDER BY id;
+
+-- name: slowest_10
+SELECT agent_id,
+       COUNT(*) AS n_runs,
+       ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           AS avg_run_time_s
+FROM tasks
+WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
+GROUP BY agent_id
+ORDER BY avg_run_time_s DESC, agent_id
+LIMIT 10;
+
+-- name: queued_over_5_min
+SELECT id, agent_id, urgency, name, created_at,
+       unixepoch(:now) - unixepoch(created_at) AS queued_s
+FROM tasks
+WHERE started_at IS NULL
+  AND unixepoch(:now) - unixepoch(created_at) > 300
+ORDER BY created_at, id;

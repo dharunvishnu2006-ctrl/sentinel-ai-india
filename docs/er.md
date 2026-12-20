@@ -1,0 +1,82 @@
+# Sentinel AI India - fleet ER diagram (v2 B1)
+
+The fleet memory lives in `data/fleet.db`. It is git-ignored, and the
+app builds it at start. The v1.1 tables stay in `data/sentinel.db`.
+
+## Entities
+
+```
+agents
+  PK id
+     name            UNIQUE, raw text (messy spacing and capitals kept)
+     kind            scanner | profiler | router | responder | auditor
+     rack            rack-01 .. rack-20
+  FK supervisor_id   -> agents.id, NULL for the top of the tree
+     capabilities    comma-separated text
+     created_at
+
+tasks
+  PK id
+  FK agent_id        -> agents.id
+     urgency         1..5
+     name
+     status          queued | running | done | failed
+     created_at
+     started_at      NULL while queued
+     finished_at     NULL while queued or running
+
+events
+  PK id
+  FK agent_id        -> agents.id
+     kind, payload, at
+
+incidents
+  PK id
+  FK agent_id        -> agents.id
+     opened_at, severity (1..4), signals (3-5 yes/no), notes
+
+routing_log
+  PK,FK task_id      -> tasks.id    (one routing decision per task)
+  FK agent_id        -> agents.id
+     load, avg_ms, success_rate, cap_match (0/1), chosen_by, at
+
+agent_status_history                 (SCD Type 2)
+  PK (agent_id, valid_from)
+  FK agent_id        -> agents.id
+     status          active | degraded | offline
+     valid_to        NULL on the current row
+     is_current      1 on exactly one row per agent (partial unique index)
+```
+
+## Relationships
+
+```
+agents 1 ──< 0..n agents                 (supervisor_id: a tree)
+agents 1 ──< 0..n tasks
+agents 1 ──< 0..n events
+agents 1 ──< 0..n incidents
+agents 1 ──< 1..n agent_status_history
+tasks  1 ──  0..1 routing_log
+agents 1 ──< 0..n routing_log
+```
+
+## Normal form
+
+- Every non-key column depends on the key, the whole key, and only the
+  key. An agent's rack and kind are stored once, in `agents`, and never
+  copied into `tasks` or `incidents`.
+- `routing_log.load`, `avg_ms`, `success_rate` and `cap_match` are
+  snapshots taken at decision time. They are facts about that decision,
+  not copies of a live agent value.
+- Known limit: `agents.capabilities` and `incidents.signals` are lists
+  stored as text. That keeps B1 small. Splitting them into child tables
+  is left for a later batch.
+
+## Rules the schema enforces
+
+- `PRAGMA foreign_keys = ON` runs on every connection (`src/db.py`).
+  Deleting an agent that still has tasks fails.
+- Status is history: `src/status.py` closes the current row and inserts
+  a new one. It never updates a status value.
+- Timestamps are UTC text, `YYYY-MM-DD HH:MM:SS`, so `unixepoch()`
+  gives exact whole-second differences.

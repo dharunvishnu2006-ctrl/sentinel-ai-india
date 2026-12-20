@@ -11,3 +11,5 @@ notebooks/craft/chart_*.html
 .env
 sentinel.log
 *.egg-info/
+data/sentinel_large.db
+models/

@@ -3,6 +3,7 @@ import sqlite3
 
 app = Flask(__name__)
 
+
 @app.route("/status")
 def status():
     conn = sqlite3.connect("data/sentinel.db")
@@ -19,9 +20,13 @@ def status():
     autopilot = cursor.fetchone()
     conn.close()
 
-    return jsonify({
-        "cloudshield": cloudshield[0] if cloudshield else 0,
-        "autopilot": autopilot[0] if autopilot else 0
-    })
+    return jsonify(
+        {
+            "cloudshield": cloudshield[0] if cloudshield else 0,
+            "autopilot": autopilot[0] if autopilot else 0,
+        }
+    )
+
+
 if __name__ == "__main__":
     app.run(debug=False, port=5000)

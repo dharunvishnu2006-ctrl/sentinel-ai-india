@@ -1,12 +1,13 @@
-from src.agent import Agent
+from src.agent import AutoPilotAgent, CloudShieldAgent
+from src.orchestrator import Orchestrator
+from src.routing import shortest_path
 
-cloudshield = Agent("CloudShield")
-autopilot = Agent("AutoPilot")
+cloudshield = CloudShieldAgent("CloudShield")
+autopilot = AutoPilotAgent("AutoPilot")
 
 print(cloudshield)
 print(autopilot)
 
-from src.orchestrator import Orchestrator
 
 orch = Orchestrator()
 orch.add_task(3, "Routine report")
@@ -17,12 +18,11 @@ print(orch.next_task())
 print(orch.next_task())
 print(orch.next_task())
 
-from src.routing import shortest_path
 
 graph = {
     "CloudShield": ["Sentinel"],
     "Sentinel": ["CloudShield", "AutoPilot"],
-    "AutoPilot": ["Sentinel"]
+    "AutoPilot": ["Sentinel"],
 }
 
 print(shortest_path(graph, "CloudShield", "AutoPilot"))

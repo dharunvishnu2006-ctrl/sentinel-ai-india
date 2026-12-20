@@ -1,5 +1,6 @@
 from collections import deque
 
+
 def shortest_path(graph: dict, start: str, goal: str) -> list:
     """BFS: return the shortest list of agents start->goal."""
     queue = deque([[start]])

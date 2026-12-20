@@ -81,9 +81,6 @@ alerts, logins and compliance lines are not real.
 
 - Wire Dijkstra into the app with measured latencies, then write
   ADR 002 (v2 brings the NumPy routing brain).
-- main.py imports Agent from src.agent, which does not exist; fix it,
-  and the old flake8 issues in main.py and seed_db.py, in their own
-  commit.
 - Check whether anything still uses seaborn, plotly or matplotlib;
   if not, remove them from requirements.txt.
 - Black (88) re-joins lines wrapped at 76; decide with appa: set Black to 76

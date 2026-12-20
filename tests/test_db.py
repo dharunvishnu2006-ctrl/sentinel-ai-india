@@ -215,15 +215,26 @@ def test_unknown_query_name_raises():
 
 def test_sla_grades_match_thresholds(db):
     add_agent(db, 1)
-    leads = {1: 59, 2: 60, 3: 299, 4: 300}
+    leads = {
+        1: 59,
+        2: 60,
+        3: 299,
+        4: 300,
+        5: 900,
+        6: 901,
+    }
     for task_id, lead in leads.items():
         add_task(db, task_id, 1, 0, 0, lead)
+
     grades = {r["id"]: r["sla_grade"] for r in run(db, "task_sla")}
+
     assert grades == {
         1: "SLA_OK",
         2: "SLA_WARN",
         3: "SLA_WARN",
         4: "SLA_BREACH",
+        5: "SLA_BREACH",
+        6: "SLA_CRITICAL",
     }
 
 

@@ -25,12 +25,13 @@ with closing(open_fleet()) as conn:
 
 st.divider()
 st.subheader("📏 SLA by task (lead_time_s)")
-c1, c2, c3, c4, c5 = st.columns(5)
+c1, c2, c3, c4, c5, c6 = st.columns(6)
 c1.metric("SLA_OK (< 60 s)", cards["SLA_OK"])
 c2.metric("SLA_WARN (< 300 s)", cards["SLA_WARN"])
-c3.metric("SLA_BREACH (≥ 300 s)", cards["SLA_BREACH"])
-c4.metric("Breach rate", f"{cards['breach_rate_pct']}%")
-c5.metric("Active agents", cards["active_agents"])
+c3.metric("SLA_BREACH (300-900 s)", cards["SLA_BREACH"])
+c4.metric("SLA_CRITICAL (> 900 s)", cards["SLA_CRITICAL"])
+c5.metric("Breach rate", f"{cards['breach_rate_pct']}%")
+c6.metric("Active agents", cards["active_agents"])
 st.caption(SYNTHETIC_CAPTION)
 
 st.divider()

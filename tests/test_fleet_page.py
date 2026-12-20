@@ -45,13 +45,19 @@ def test_fleet_panels_carry_synthetic_caption():
 def test_fleet_cards_match_database():
     at = _run_fleet_page()
     shown = {m.label: m.value for m in at.metric}
+
     with closing(fleet_data.open_fleet()) as conn:
         cards = fleet_data.sla_cards(conn)
+        by_hour = fleet_data.breaches_by_hour(conn)
+
     assert shown["SLA_OK (< 60 s)"] == str(cards["SLA_OK"])
     assert shown["SLA_WARN (< 300 s)"] == str(cards["SLA_WARN"])
-    assert shown["SLA_BREACH (≥ 300 s)"] == str(cards["SLA_BREACH"])
+    assert shown["SLA_BREACH (300-900 s)"] == str(cards["SLA_BREACH"])
+    assert shown["SLA_CRITICAL (> 900 s)"] == str(cards["SLA_CRITICAL"])
     assert shown["Breach rate"] == f"{cards['breach_rate_pct']}%"
     assert shown["Active agents"] == str(cards["active_agents"])
+
+    assert sum(by_hour["Breaches"]) == (cards["SLA_BREACH"] + cards["SLA_CRITICAL"])
 
 
 def test_fleet_data_loaders():

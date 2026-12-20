@@ -1,8 +1,10 @@
+
 -- Two duration measures, named the same everywhere:
 --   lead_time_s = created_at -> finished_at (queue wait included).
 --                 The SLA grade uses this one.
 --   run_time_s  = started_at -> finished_at (time on the agent).
--- Grades: SLA_OK < 60 s, SLA_WARN < 300 s, else SLA_BREACH.
+-- Grades: SLA_OK < 60 s, SLA_WARN < 300 s,
+--         SLA_BREACH <= 900 s, else SLA_CRITICAL.
 
 -- name: sla_by_agent
 SELECT agent_id,
@@ -15,7 +17,8 @@ SELECT agent_id,
        CASE
            WHEN AVG(lead_time_s) < 60 THEN 'SLA_OK'
            WHEN AVG(lead_time_s) < 300 THEN 'SLA_WARN'
-           ELSE 'SLA_BREACH'
+           WHEN AVG(lead_time_s) <= 900 THEN 'SLA_BREACH'
+           ELSE 'SLA_CRITICAL'
        END AS sla_grade
 FROM (
     SELECT agent_id, finished_at,
@@ -37,7 +40,9 @@ SELECT id, agent_id,
                THEN 'SLA_OK'
            WHEN unixepoch(finished_at) - unixepoch(created_at) < 300
                THEN 'SLA_WARN'
-           ELSE 'SLA_BREACH'
+           WHEN unixepoch(finished_at) - unixepoch(created_at) <= 900
+               THEN 'SLA_BREACH'
+           ELSE 'SLA_CRITICAL'
        END AS sla_grade
 FROM tasks
 WHERE finished_at IS NOT NULL
@@ -49,7 +54,9 @@ SELECT CASE
                THEN 'SLA_OK'
            WHEN unixepoch(finished_at) - unixepoch(created_at) < 300
                THEN 'SLA_WARN'
-           ELSE 'SLA_BREACH'
+           WHEN unixepoch(finished_at) - unixepoch(created_at) <= 900
+               THEN 'SLA_BREACH'
+           ELSE 'SLA_CRITICAL'
        END AS sla_grade,
        COUNT(*) AS n_tasks
 FROM tasks

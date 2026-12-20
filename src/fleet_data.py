@@ -6,7 +6,7 @@ from src.db import connect, fleet_db_path
 from src.fleet_seed import FLEET_NOW
 from src.queries import run
 
-GRADES = ("SLA_OK", "SLA_WARN", "SLA_BREACH")
+GRADES = ("SLA_OK", "SLA_WARN", "SLA_BREACH", "SLA_CRITICAL")
 FLEET_CHART_HEIGHT = 220
 SYNTHETIC_CAPTION = "Synthetic fleet (scripts/seed_fleet.py)"
 
@@ -24,9 +24,11 @@ def sla_cards(conn: sqlite3.Connection) -> dict[str, Any]:
     counts = {grade: 0 for grade in GRADES}
     for row in run(conn, "sla_grade_counts"):
         counts[row["sla_grade"]] = int(row["n_tasks"])
+
     finished = sum(counts.values())
-    breaches = counts["SLA_BREACH"]
+    breaches = counts["SLA_BREACH"] + counts["SLA_CRITICAL"]
     rate = round(100 * breaches / finished, 2) if finished else 0.0
+
     return {
         **counts,
         "finished": finished,

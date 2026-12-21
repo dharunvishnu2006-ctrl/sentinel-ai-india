@@ -37,15 +37,11 @@ def sla_cards(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def _names(conn: sqlite3.Connection) -> dict[int, str]:
-    return {row["id"]: row["name"] for row in run(conn, "agent_names")}
-
-
 def slowest_agents(conn: sqlite3.Connection) -> dict[str, list]:
-    names = _names(conn)
-    rows = run(conn, "slowest_10")
+    # Join agent names in SQL.
+    rows = run(conn, "slowest_10_named")
     return {
-        "Agent": [names[r["agent_id"]] for r in rows],
+        "Agent": [r["name"] for r in rows],
         "Runs": [int(r["n_runs"]) for r in rows],
         "Avg run_time_s": [float(r["avg_run_time_s"]) for r in rows],
     }
@@ -55,13 +51,12 @@ def queued_tasks(
     conn: sqlite3.Connection,
     now: str = FLEET_NOW,
 ) -> dict[str, list]:
-    names = _names(conn)
-    rows = run(conn, "queued_over_5_min", now=now)
+    rows = run(conn, "queued_over_5_min_named", now=now)
     return {
         "Task": [int(r["id"]) for r in rows],
-        "Agent": [names[r["agent_id"]] for r in rows],
+        "Agent": [r["name"] for r in rows],
         "Urgency": [int(r["urgency"]) for r in rows],
-        "Name": [r["name"] for r in rows],
+        "Name": [r["task_name"] for r in rows],
         "Created (UTC)": [r["created_at"] for r in rows],
         "Queued (s)": [int(r["queued_s"]) for r in rows],
     }

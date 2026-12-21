@@ -26,3 +26,11 @@ ORDER BY id;
 
 -- name: delete_agent
 DELETE FROM agents WHERE id = :id;
+
+-- B2 upgrade tests: turn a file back into B1 shape.
+
+-- name: drop_heartbeats
+DROP TABLE heartbeats;
+
+-- name: drop_fleet_meta
+DROP TABLE fleet_meta;

@@ -313,7 +313,8 @@ def test_seed_is_deterministic():
 
 def test_seed_shape(seeded):
     counts = fleet_counts(seeded)
-    assert counts["agents"] == 200
+    # Count 200 B1 agents plus 6 recruits.
+    assert counts["agents"] == 206
     assert 9_000 <= counts["tasks"] <= 11_000
     assert counts["incidents"] == 2_000
     assert counts["routing_log"] == counts["tasks"]
@@ -341,7 +342,8 @@ def test_bootstrap_twice_same_counts(tmp_path):
     first = ensure_fleet_db(path)
     second = ensure_fleet_db(path)
     assert first == second
-    assert first["agents"] == 200
+    # Count 200 B1 agents plus 6 recruits.
+    assert first["agents"] == 206
 
 
 # --- v1.1 kept --------------------------------------------------------

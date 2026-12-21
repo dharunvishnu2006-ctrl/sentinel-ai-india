@@ -1,4 +1,4 @@
-# Sentinel AI India - fleet ER diagram (v2 B1)
+# Sentinel AI India - fleet ER diagram (v2 B1 + B2)
 
 The fleet memory lives in `data/fleet.db`. It is git-ignored, and the
 app builds it at start. The v1.1 tables stay in `data/sentinel.db`.
@@ -46,6 +46,15 @@ agent_status_history                 (SCD Type 2)
      status          active | degraded | offline
      valid_to        NULL on the current row
      is_current      1 on exactly one row per agent (partial unique index)
+
+heartbeats                           (B2, raw wire ingest)
+  PK id
+     agent_id        NO foreign key: unknown senders are kept
+     at
+
+fleet_meta                           (B2, seed bookkeeping)
+  PK key             e.g. seed_version
+     value
 ```
 
 ## Relationships
@@ -58,6 +67,7 @@ agents 1 ──< 0..n incidents
 agents 1 ──< 1..n agent_status_history
 tasks  1 ──  0..1 routing_log
 agents 1 ──< 0..n routing_log
+agents 0..1 ··· 0..n heartbeats        (by value, not enforced)
 ```
 
 ## Normal form
@@ -78,5 +88,11 @@ agents 1 ──< 0..n routing_log
   Deleting an agent that still has tasks fails.
 - Status is history: `src/status.py` closes the current row and inserts
   a new one. It never updates a status value.
+- `heartbeats.agent_id` is deliberately not a foreign key. A heartbeat
+  from an unknown agent is a fact worth seeing (B2's FULL OUTER JOIN
+  finds it); a foreign key would reject it at the door.
+- `fleet_meta.seed_version` says which seed built the file. B1 files
+  have no row and count as version 1. `ensure_fleet_db` rebuilds the
+  generated fleet in one transaction when the version is old.
 - Timestamps are UTC text, `YYYY-MM-DD HH:MM:SS`, so `unixepoch()`
   gives exact whole-second differences.

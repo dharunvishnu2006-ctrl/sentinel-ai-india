@@ -8,9 +8,11 @@ from typing import Any
 import numpy as np
 
 from src.db import DB_TIME
-from src.queries import run_many
+from src.queries import run, run_many
 
 SEED = 2026
+# Bump when generated data changes shape.
+FLEET_SEED_VERSION = 2
 FLEET_START = datetime(2026, 10, 19)
 WEEKS = 8
 TOTAL_S = WEEKS * 7 * 24 * 3600
@@ -22,6 +24,12 @@ N_AGENTS = 200
 N_RACKS = 20
 N_MESSY = 8
 N_ONGOING = 7
+# B2: idle recruits and heartbeats.
+N_RECRUITS = 6
+N_SILENT = 4
+UNKNOWN_IDS = (901, 902, 903)
+BEAT_EVERY_S = 10 * 60
+BEAT_WINDOW_S = 2 * 3600
 KINDS = ("scanner", "profiler", "router", "responder", "auditor")
 
 # Tune these two for ~3% breaches.
@@ -340,6 +348,73 @@ def _incidents(
     return rows
 
 
+def _recruits(rng: np.random.Generator) -> list[dict[str, Any]]:
+    # Add new agents with no tasks.
+    rows: list[dict[str, Any]] = []
+    for i in range(N_AGENTS, N_AGENTS + N_RECRUITS):
+        agent_id = i + 1
+        kind = KINDS[i % len(KINDS)]
+        caps = rng.choice(CAPABILITIES[kind], 2, replace=False)
+        days = int(rng.integers(1, 6))
+        rows.append(
+            {
+                "id": agent_id,
+                "name": f"{kind}-{agent_id:03d}",
+                "kind": kind,
+                "rack": f"rack-{int(rng.integers(1, N_RACKS + 1)):02d}",
+                "supervisor_id": int(rng.integers(6, 26)),
+                "capabilities": ",".join(sorted(caps.tolist())),
+                "created_at": stamp(TOTAL_S - days * 86400),
+            }
+        )
+    return rows
+
+
+def _recruit_history(
+    recruits: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    # Mark every recruit currently active.
+    return [
+        {
+            "agent_id": r["id"],
+            "status": "active",
+            "valid_from": r["created_at"],
+            "valid_to": None,
+            "is_current": 1,
+        }
+        for r in recruits
+    ]
+
+
+def _heartbeats(
+    rng: np.random.Generator,
+    agents: list[dict[str, Any]],
+    episodes: dict[int, list[tuple[int, float, str]]],
+) -> list[dict[str, Any]]:
+    # Beat until an ongoing outage starts.
+    picked = rng.choice(N_AGENTS, N_SILENT, replace=False) + 1
+    silent = set(picked.tolist())
+    ticks = range(TOTAL_S - BEAT_WINDOW_S, TOTAL_S, BEAT_EVERY_S)
+    rows: list[dict[str, Any]] = []
+    for a in agents:
+        if a["id"] in silent:
+            continue
+        stop: float = TOTAL_S
+        for start, end, status in episodes.get(a["id"], []):
+            if end == math.inf and status == "offline":
+                stop = start
+        for tick in ticks:
+            at = tick + int(rng.integers(0, 60))
+            if at < stop:
+                rows.append({"agent_id": a["id"], "at": stamp(at)})
+    for agent_id in UNKNOWN_IDS:
+        for tick in ticks[-3:]:
+            at = tick + int(rng.integers(0, 60))
+            rows.append({"agent_id": agent_id, "at": stamp(at)})
+    rows.sort(key=lambda r: (r["at"], r["agent_id"]))
+    return rows
+
+
 def seed(
     conn: sqlite3.Connection,
     size: str = "standard",
@@ -353,6 +428,12 @@ def seed(
     history = _history(agents, episodes)
     tasks, routes = _tasks(rng, agents, episodes, shape)
     incidents = _incidents(rng, agents, episodes, shape)
+    # Draw B2 rows from a second stream.
+    extra = np.random.default_rng(seed + 1)
+    recruits = _recruits(extra)
+    agents = agents + recruits
+    history = history + _recruit_history(recruits)
+    beats = _heartbeats(extra, agents, episodes)
     events = [
         {
             "agent_id": h["agent_id"],
@@ -368,3 +449,5 @@ def seed(
     run_many(conn, "insert_task", tasks)
     run_many(conn, "insert_routing", routes)
     run_many(conn, "insert_incident", incidents)
+    run_many(conn, "insert_heartbeat", beats)
+    run(conn, "set_seed_version", version=str(FLEET_SEED_VERSION))

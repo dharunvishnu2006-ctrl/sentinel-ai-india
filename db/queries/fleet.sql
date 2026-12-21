@@ -34,3 +34,31 @@ FROM tasks
 WHERE started_at IS NULL
   AND unixepoch(:now) - unixepoch(created_at) > 300
 ORDER BY created_at, id;
+
+-- B2: the same two tables, names joined in SQL.
+
+-- name: slowest_10_named
+SELECT a.id AS agent_id,
+       a.name,
+       COUNT(*) AS n_runs,
+       ROUND(AVG(unixepoch(t.finished_at) - unixepoch(t.started_at)), 1)
+           AS avg_run_time_s
+FROM tasks AS t
+INNER JOIN agents AS a ON a.id = t.agent_id
+WHERE t.started_at IS NOT NULL AND t.finished_at IS NOT NULL
+GROUP BY a.id, a.name
+ORDER BY avg_run_time_s DESC, a.id
+LIMIT 10;
+
+-- name: queued_over_5_min_named
+SELECT t.id,
+       a.name,
+       t.urgency,
+       t.name AS task_name,
+       t.created_at,
+       unixepoch(:now) - unixepoch(t.created_at) AS queued_s
+FROM tasks AS t
+INNER JOIN agents AS a ON a.id = t.agent_id
+WHERE t.started_at IS NULL
+  AND unixepoch(:now) - unixepoch(t.created_at) > 300
+ORDER BY t.created_at, t.id;

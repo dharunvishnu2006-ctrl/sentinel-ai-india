@@ -99,8 +99,12 @@ SLA_BREACH. Only finished tasks are graded, failed ones included.
 - SLA on lead_time_s: 6,803 OK, 2,988 WARN, 295 BREACH. Breach rate
   2.92%, tuned with `RUN_SIGMA = 1.35`. Sweep: 1.25 → 2.29%,
   1.30 → 2.62%, 1.35 → 2.92%, 1.40 → 3.26%.
-- 193 of 200 agents are active at the anchor time 2026-12-14 00:00 UTC.
-  6 tasks are still open, and all 6 have been queued over 5 minutes
+- 193 of 200 agents were active at the anchor time 2026-12-14 00:00 UTC
+  in B1. Since B2 (seed version 2) the fleet has 206 agents: 6 idle
+  recruits, each given an explicit current status of 'active'. So the
+  Fleet page "Active agents" card now shows 199 of 206; events and
+  status-history rows are 1,215. Tasks and every SLA number below are
+  unchanged (the task stream is byte-identical). 6 tasks are still open, and all 6 have been queued over 5 minutes
   (the stall in the final 45 minutes).
 - Large fleet (`--large`): 100,682 tasks, 50,000 incidents, 2,153
   status-history rows. File size 30,584,832 bytes. Seed time 5.36 s.
@@ -123,8 +127,9 @@ SLA_BREACH. Only finished tasks are graded, failed ones included.
   value" is held by `src/status.py`, by a test that traces the SQL, and
   by a partial unique index (one current row per agent). The trigger
   that would also block it waits for Batch 5.
-- Queries keep to one table plus subqueries (`IN`, derived tables).
-  Agent names are joined in Python, because JOINs arrive in B2.
+- B1 queries kept to one table plus subqueries, with agent names joined
+  in Python. Since B2 the Fleet page uses `slowest_10_named` and
+  `queued_over_5_min_named`, so names come from a SQL JOIN.
 
 ### Known limits
 
@@ -134,6 +139,108 @@ SLA_BREACH. Only finished tasks are graded, failed ones included.
 - Black (88) re-joins lines wrapped at 76. B1 code avoids this with
   magic trailing commas and shorter expressions; the repo-wide setting
   is still open (see Later).
+
+## v2 B2 — Reading across tables
+
+Queries: `db/queries/joins.sql`, `chains.sql`, `ranking.sql`,
+`trends.sql`. Page: Fleet Insights (`views/insights.py`, loaders in
+`src/insights_data.py`). Timings: `python scripts/measure_b2.py`.
+
+### Data added (seed version 2)
+
+- `fleet_meta.seed_version = 2`. A B1 file has no row and counts as 1.
+  `ensure_fleet_db` sees the old version, clears the generated tables
+  and reseeds inside one transaction, and logs
+  `fleet db fleet.db rebuilt: seed version 1 -> 2`. Both local files
+  were upgraded this way, with no file deleted. A failed rebuild rolls
+  back to the old fleet (tested).
+- B2 rows come from a second stream, `default_rng(SEED + 1)`, drawn
+  after every B1 draw, so B1's tasks are byte-identical.
+- 6 recruits (ids 201-206), created in the last 5 days, no tasks, all
+  'active'. They are the idle agents.
+- `heartbeats`: one beat per agent every 10 minutes over the last 2
+  hours. 4 agents never beat, agents in an ongoing outage stop at its
+  start, and ids 901-903 are unknown senders. Standard fleet: 2,409
+  beats; 6 agents with no heartbeat (26, 37, 42, 117, 144, 170); 3
+  unknown senders. File size 2,985,984 bytes (B1: 2,813,952).
+- Large fleet: 206 agents, 100,682 tasks, 2,159 status rows, 2,389
+  beats, 7 agents with no heartbeat. File size 30,756,864 bytes.
+
+### Measured (seed 2026, median of 20 runs)
+
+| Check | Standard | Large |
+|---|---|---|
+| agents INNER JOIN tasks rows | 10,092 | 100,682 |
+| agents LEFT JOIN tasks rows | 10,098 | 100,688 |
+| difference = idle agents | 6 = 6 | 6 = 6 |
+| agents slower than the fleet average | 67 | 76 |
+| agents with > 20 tasks (CTE) | 161 | 200 |
+| failed tasks within 15 min of going offline | 3 | 37 |
+| degrading agents (last 3 runs each rose) | 6 | 4 |
+| ranked agents / distinct places / agents sharing a place | 200 / 173 / 27 | 200 / 169 / 31 |
+| deepest delegation chain | 2 | 2 |
+
+Timings on the large fleet:
+
+| Comparison | Time | Note |
+|---|---|---|
+| INNER vs LEFT count | 3.52 / 3.21 ms | standard: 0.38 / 0.38 ms |
+| slower than fleet: correlated / JOIN / CTE | 359.12 / 263.18 / 264.32 ms | same 76 agents each |
+| all 206 chains: recursive CTE / Python loop | 8.35 / 16.12 ms | 206 vs 588 queries, 1.9x |
+| leaderboard: SQL DENSE_RANK / fetch + Python sort | 242.14 / 107.51 ms | same places for all 200 |
+
+### Findings
+
+- SQL ranking was slower than Python here (0.5x). The plan is `SCAN
+  tasks USING INDEX tasks_agent`: SQLite walks the agent index to skip
+  the GROUP BY sort, then reads 100,627 table rows in random order.
+  The same GROUP BY with `NOT INDEXED` (a full scan plus a temp B-tree)
+  took 70.0 ms against 240.8 ms. The correlated and JOIN forms pay the
+  same cost. Not fixed in B2; see Later.
+- Python's `round()` rounds half to even, SQLite's `ROUND` rounds half
+  away from zero. Agent 169 on the large fleet averages exactly 32.25 s:
+  SQLite shows 32.3, Python showed 32.2, and that one place shifted 117
+  dense places below it. The Python side now uses
+  `Decimal.quantize(ROUND_HALF_UP)`, and the two agree.
+- The recursive chain costs one query per agent; the loop costs one
+  per level. The tree is only 3 levels deep, so the gain is 2.0x; it
+  grows with depth.
+
+### Trade-offs
+
+- Heartbeats have no foreign key. Unknown senders are stored and shown
+  (FULL OUTER JOIN), at the cost of the database not guarding that
+  column.
+- The leaderboard uses DENSE_RANK on the shown value, `ROUND(avg, 1)`,
+  so agents that look tied are tied. ROW_NUMBER would split a tie by
+  chance. "Slower than N% of the fleet" is
+  `ROUND(100 * PERCENT_RANK())` ascending: fastest 0, slowest 100.
+  Agents with no finished run are not ranked.
+- The recursive chain uses UNION ALL plus `depth < 10`. On a supervisor
+  cycle it stops at depth 10 (11 rows) instead of looping forever.
+- `trends.sql` keeps two labelled traps for the tests:
+  `lag_without_order` (no ORDER BY, so the wrong "previous" run) and
+  `last_value_default_frame` (the default frame ends at the current
+  row, so LAST_VALUE returns the current run). The correct forms sit
+  next to them. A test checks that every other OVER has an ORDER BY.
+- A rebuild discards the old generated fleet. That is fine because the
+  data is synthetic. Rebuild uses the size passed to `ensure_fleet_db`
+  ("large" only through `scripts/seed_fleet.py --large`).
+
+### Known limits
+
+- The degrading rule (the last 3 runs each slower, so the latest 4
+  runs strictly rise) trips by chance. Four distinct run times have
+  4! = 24 orders and only one rises all the way, so an agent with 4 or
+  more finished runs is flagged with probability 1/24 even when nothing
+  is wrong. Standard fleet: 199 agents qualify, so about 8 false flags
+  are expected; the rule flagged 6. Large fleet: 200 qualify (about 8
+  expected), 4 flagged. Equal run times never count as a rise, which
+  lowers the rate a little. The page shows only the count ("N agents
+  flagged by the rule, not diagnosed") and a caption with this rate,
+  computed from the database. A statistical check arrives in S26.
+- Agents with no finished run are not ranked on the leaderboard and
+  have no trend line.
 
 ## Target look
 
@@ -148,5 +255,12 @@ alerts, logins and compliance lines are not real.
   ADR 002 (v2 brings the NumPy routing brain).
 - Check whether anything still uses seaborn, plotly or matplotlib;
   if not, remove them from requirements.txt.
+- Ranking speed: try a covering index on (agent_id, started_at,
+  finished_at), or a stored run_time_s column, and re-measure the
+  246.78 ms leaderboard against the 70.0 ms plain scan.
 - Black (88) re-joins lines wrapped at 76; decide with appa: set Black to 76
   for the whole repo in its own commit, or relax the 76 rule.  
+- Ranking speed: try a covering index on (agent_id, started_at,
+  finished_at), or a stored run_time_s column, and re-measure the
+  leaderboard (242.14 ms in my run) against a plain scan.  
+- Cycle detection: stop recursion when an agent already appears in the visited path, preventing infinite loops.  

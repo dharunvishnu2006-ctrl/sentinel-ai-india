@@ -30,6 +30,46 @@ VALUES (:agent_id, :opened_at, :severity, :signals, :notes);
 INSERT INTO events (agent_id, kind, payload, at)
 VALUES (:agent_id, :kind, :payload, :at);
 
+-- name: insert_heartbeat
+INSERT INTO heartbeats (agent_id, at)
+VALUES (:agent_id, :at);
+
+-- name: get_seed_version
+SELECT value
+FROM fleet_meta
+WHERE key = 'seed_version';
+
+-- name: set_seed_version
+INSERT INTO fleet_meta (key, value)
+VALUES ('seed_version', :version)
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+
+-- Clear the generated fleet, FK-safe order.
+
+-- name: clear_routing_log
+DELETE FROM routing_log;
+
+-- name: clear_tasks
+DELETE FROM tasks;
+
+-- name: clear_incidents
+DELETE FROM incidents;
+
+-- name: clear_events
+DELETE FROM events;
+
+-- name: clear_status_history
+DELETE FROM agent_status_history;
+
+-- name: clear_heartbeats
+DELETE FROM heartbeats;
+
+-- name: clear_agents
+DELETE FROM agents;
+
+-- name: count_heartbeats
+SELECT COUNT(*) AS n FROM heartbeats;
+
 -- name: count_agents
 SELECT COUNT(*) AS n FROM agents;
 

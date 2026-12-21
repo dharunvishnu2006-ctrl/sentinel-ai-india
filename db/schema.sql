@@ -1,4 +1,4 @@
--- Fleet memory for v2 B1. See docs/er.md.
+-- Fleet memory for v2 (B1 + B2). See docs/er.md.
 -- Times are UTC text: YYYY-MM-DD HH:MM:SS.
 
 CREATE TABLE IF NOT EXISTS agents (
@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS agent_status_history (
     PRIMARY KEY (agent_id, valid_from)
 );
 
+-- Raw wire ingest: no FK, unknown ids kept.
+CREATE TABLE IF NOT EXISTS heartbeats (
+    id       INTEGER PRIMARY KEY,
+    agent_id INTEGER NOT NULL,
+    at       TEXT NOT NULL
+);
+
+-- Seed bookkeeping, e.g. seed_version.
+CREATE TABLE IF NOT EXISTS fleet_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS one_current_status
     ON agent_status_history (agent_id) WHERE is_current = 1;
 
@@ -73,3 +86,5 @@ CREATE INDEX IF NOT EXISTS events_agent ON events (agent_id);
 CREATE INDEX IF NOT EXISTS incidents_agent ON incidents (agent_id);
 CREATE INDEX IF NOT EXISTS routing_agent ON routing_log (agent_id);
 CREATE INDEX IF NOT EXISTS agents_supervisor ON agents (supervisor_id);
+CREATE INDEX IF NOT EXISTS heartbeats_agent_at
+    ON heartbeats (agent_id, at);

@@ -45,14 +45,14 @@ def seeded(fleet_db):
         yield conn
 
 
-def add_agent(conn, agent_id, supervisor_id=None, kind="scanner"):
+def add_agent(conn, agent_id, supervisor_id=None, kind="scanner", rack="rack-01"):
     run(
         conn,
         "insert_agent",
         id=agent_id,
         name=f"{kind}-{agent_id:03d}",
         kind=kind,
-        rack="rack-01",
+        rack=rack,
         supervisor_id=supervisor_id,
         capabilities="scan,triage",
         created_at=to_db_time(BASE - timedelta(days=30)),
@@ -340,7 +340,6 @@ def test_leaderboard_never_uses_row_number():
 def test_slower_than_pct_direction(db):
     for agent_id in (1, 2, 3, 4, 5):
         add_agent(db, agent_id)
-    # Make agent 5 slowest, agent 1 fastest.
     add_runs(db, {1: [10], 2: [20], 3: [30], 4: [40], 5: [50]})
     rows = run(db, "leaderboard")
     pct = {r["agent_id"]: r["slower_than_pct"] for r in rows}
@@ -363,6 +362,35 @@ def test_best_per_kind_keeps_ties(db):
         ("profiler", 4),
         ("scanner", 1),
     ]
+
+
+def test_fastest_per_rack_keeps_ties(db):
+    add_agent(db, 1, rack="rack-01")
+    add_agent(db, 2, rack="rack-01")
+    add_agent(db, 3, rack="rack-01")
+    add_agent(db, 4, rack="rack-02")
+    add_agent(db, 5, rack="rack-02")
+
+    add_runs(
+        db,
+        {
+            1: [10],
+            2: [10],
+            3: [20],
+            4: [15],
+            5: [25],
+        },
+    )
+
+    rows = run(db, "fastest_per_rack")
+
+    assert [(r["rack"], r["agent_id"]) for r in rows] == [
+        ("rack-01", 1),
+        ("rack-01", 2),
+        ("rack-02", 4),
+    ]
+
+    assert all(r["rack_place"] == 1 for r in rows)
 
 
 def test_percent_rank_and_ntile(db):

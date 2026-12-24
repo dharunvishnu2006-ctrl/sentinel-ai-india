@@ -1,3 +1,4 @@
+
 -- B2 step 3: ranking agents by average run_time_s.
 -- Rank on the shown value, ROUND(avg, 1), so shown ties are real
 -- ties. Order is ascending: place 1 is the fastest agent.
@@ -100,3 +101,30 @@ SELECT agent_id,
        unixepoch(finished_at) - unixepoch(started_at) AS run_time_s
 FROM tasks
 WHERE started_at IS NOT NULL AND finished_at IS NOT NULL;
+
+-- name: fastest_per_rack
+-- Fastest agent per rack; ties keep all agents.
+WITH agent_avg AS (
+    SELECT agent_id,
+           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+               AS avg_run_time_s
+    FROM tasks
+    WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
+    GROUP BY agent_id
+),
+ranked AS (
+    SELECT a.rack,
+           g.agent_id,
+           a.name,
+           g.avg_run_time_s,
+           DENSE_RANK() OVER (
+               PARTITION BY a.rack
+               ORDER BY g.avg_run_time_s
+           ) AS rack_place
+    FROM agent_avg AS g
+    INNER JOIN agents AS a ON a.id = g.agent_id
+)
+SELECT rack, agent_id, name, avg_run_time_s, rack_place
+FROM ranked
+WHERE rack_place = 1
+ORDER BY rack, agent_id;

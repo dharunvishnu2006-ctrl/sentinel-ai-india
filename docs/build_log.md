@@ -85,3 +85,33 @@ rejected, what I learned, and the time it took.
   stops a cycle but does not detect it.
 - **Time:** 21 Dec 07:31-10:55 (about 3.5 h; guide estimate 2.5 h);
   one change myself 24 Dec 11:30-12:00.
+
+### v2 B3 - Text, Python and safety (steps 151, 157-161, 167) - 24 Dec 2026
+
+- **What Claude Code built:** name_clean (TRIM/LOWER on insert), a
+  duplicate report and version parsing; an FTS5 index over incident
+  notes with stemming and bm25; src/db.py with sqlite3 helpers,
+  SQLAlchemy Core list_tasks and ORM models; Alembic revisions
+  0001-0004 with downgrades; the injection demo test and an AST test
+  that fails on SQL in f-strings; a search box on the Fleet page; seed
+  version 3 (text only); 30 new tests (142 -> 172).
+- **What I changed, caught or rejected:** decided to keep the raw name
+  and add name_clean, not unique, so clashes are reported, not refused;
+  seed v3 changes text only. Asked for every new dependency to be
+  pinned (Mako came with alembic). Rejected the FTS sync triggers
+  (triggers arrive in B5): the index is rebuilt after seeding instead.
+  Made the Fleet test check all 5 panel titles. Claude Code found that
+  downgrade then upgrade left region empty, and that ranked FTS is
+  slower than LIKE here: the gain is stemming, not speed. I saw that 7
+  repeated note strings make bm25 ranking impossible to judge.
+- **By hand:** revision 0005 (agents.notes) with its downgrade; fixed
+  HEAD, the downgrade test (0005 -> 0004 -> 0003 -> 0001 and back) and
+  schema.sql. Caught myself: a duplicate fill_region block broke every
+  test, and an accidental edit to 0002 - a migration that has run must
+  never change.
+- **What I learned:** bound parameters keep data apart from SQL;
+  escaping only tries to clean it; N+1 is 1 + N queries (101), and
+  fewer statements is not always faster (selectin 43 ms beat joined
+  72 ms); `-1` always undoes the newest revision.
+- **Time:** 24 Dec 14:54-16:57 (about 2 h; guide estimate 2 h); one
+  change myself 16:57-17:45.  

@@ -6,3 +6,5 @@
 - 21 Dec 2026, v2 B2: switch INNER JOIN to LEFT JOIN and six idle
   agents appear that were silently missing; the degrading flag says
   honestly that 1 in 24 agents trips it by chance.
+- 24 Dec 2026, v2 B3: search "failing" - the notes that say "failed"
+  come up; LIKE finds none.  

@@ -1,9 +1,25 @@
+-- B3: name_clean = TRIM, LOWER, collapse spaces.
+-- Three REPLACE passes collapse runs up to 8 spaces.
 -- name: insert_agent
 INSERT INTO agents
-    (id, name, kind, rack, supervisor_id, capabilities, created_at)
+    (id, name, kind, rack, supervisor_id, capabilities, created_at,
+     name_clean)
 VALUES
     (:id, :name, :kind, :rack, :supervisor_id, :capabilities,
-     :created_at);
+     :created_at,
+     LOWER(TRIM(REPLACE(REPLACE(REPLACE(
+         :name, '  ', ' '), '  ', ' '), '  ', ' '))));
+
+-- Five racks per region, from the rack number.
+-- Shared by the seed and revision 0002.
+-- name: fill_region
+UPDATE agents
+SET region = CASE
+    WHEN CAST(SUBSTR(rack, 6) AS INTEGER) <= 5 THEN 'north'
+    WHEN CAST(SUBSTR(rack, 6) AS INTEGER) <= 10 THEN 'south'
+    WHEN CAST(SUBSTR(rack, 6) AS INTEGER) <= 15 THEN 'east'
+    ELSE 'west'
+END;
 
 -- name: insert_task
 INSERT INTO tasks

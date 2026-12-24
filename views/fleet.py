@@ -5,10 +5,13 @@ import streamlit as st
 from src.brand import BRAND
 from src.fleet_data import (
     FLEET_CHART_HEIGHT,
+    SEARCH_DEFAULT,
+    SEARCH_LIMIT,
     SYNTHETIC_CAPTION,
     breaches_by_hour,
     open_fleet,
     queued_tasks,
+    search_notes,
     sla_cards,
     slowest_agents,
 )
@@ -56,4 +59,20 @@ st.bar_chart(
     height=FLEET_CHART_HEIGHT,
     color=BRAND.accent,
 )
+st.caption(SYNTHETIC_CAPTION)
+
+st.divider()
+st.subheader("🔎 Search incident notes")
+words = st.text_input(
+    "Words to find (stemmed: 'failing' finds 'failed')",
+    SEARCH_DEFAULT,
+)
+with closing(open_fleet()) as conn:
+    found = search_notes(conn, words)
+if found["Incident"]:
+    st.dataframe(found, hide_index=True)
+    shown = len(found["Incident"])
+    st.caption(f"{shown} best by bm25 (limit {SEARCH_LIMIT})")
+else:
+    st.info("No incident note matches those words.")
 st.caption(SYNTHETIC_CAPTION)

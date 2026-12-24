@@ -1,4 +1,4 @@
-# Sentinel AI India - fleet ER diagram (v2 B1 + B2)
+# Sentinel AI India - fleet ER diagram (v2 B1 + B2 + B3)
 
 The fleet memory lives in `data/fleet.db`. It is git-ignored, and the
 app builds it at start. The v1.1 tables stay in `data/sentinel.db`.
@@ -14,6 +14,8 @@ agents
   FK supervisor_id   -> agents.id, NULL for the top of the tree
      capabilities    comma-separated text
      created_at
+     region          B3: north | south | east | west, from rack
+     name_clean      B3: TRIM + LOWER + collapsed spaces, NOT unique
 
 tasks
   PK id
@@ -55,6 +57,14 @@ heartbeats                           (B2, raw wire ingest)
 fleet_meta                           (B2, seed bookkeeping)
   PK key             e.g. seed_version
      value
+
+incident_notes_fts                   (B3, FTS5 virtual table)
+     notes           content = incidents, rowid = incidents.id
+                     tokenize = porter unicode61
+                     filled by 'rebuild'; no triggers until B5
+
+alembic_version                      (B3, Alembic bookkeeping)
+     version_num     head = 0004
 ```
 
 ## Relationships
@@ -68,6 +78,7 @@ agents 1 ──< 1..n agent_status_history
 tasks  1 ──  0..1 routing_log
 agents 1 ──< 0..n routing_log
 agents 0..1 ··· 0..n heartbeats        (by value, not enforced)
+incidents 1 ··· 0..1 incident_notes_fts (rowid, rebuilt on demand)
 ```
 
 ## Normal form
@@ -94,5 +105,11 @@ agents 0..1 ··· 0..n heartbeats        (by value, not enforced)
 - `fleet_meta.seed_version` says which seed built the file. B1 files
   have no row and count as version 1. `ensure_fleet_db` rebuilds the
   generated fleet in one transaction when the version is old.
+- Schema changes are Alembic revisions (`migrations/versions/`):
+  0001 the B1 + B2 base, 0002 `agents.region`, 0003
+  `agents.name_clean` + index, 0004 the FTS table. `db/schema.sql`
+  mirrors head, and a test compares the two.
+- `name_clean` is indexed but not unique: clashes are reported by
+  `duplicate_clean_names`, never refused.
 - Timestamps are UTC text, `YYYY-MM-DD HH:MM:SS`, so `unixepoch()`
   gives exact whole-second differences.

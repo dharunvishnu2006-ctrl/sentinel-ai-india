@@ -2,13 +2,15 @@ import sqlite3
 from typing import Any
 
 from src.bootstrap import ensure_fleet_db
-from src.db import connect, fleet_db_path
+from src.db import connect, execute, fleet_db_path
 from src.fleet_seed import FLEET_NOW
 from src.queries import run
 
 GRADES = ("SLA_OK", "SLA_WARN", "SLA_BREACH", "SLA_CRITICAL")
 FLEET_CHART_HEIGHT = 220
 SYNTHETIC_CAPTION = "Synthetic fleet (scripts/seed_fleet.py)"
+SEARCH_DEFAULT = "failing"
+SEARCH_LIMIT = 20
 
 
 def open_fleet() -> sqlite3.Connection:
@@ -70,4 +72,27 @@ def breaches_by_hour(conn: sqlite3.Connection) -> dict[str, list]:
     return {
         "Hour (UTC)": hours,
         "Breaches": [found.get(h, 0) for h in hours],
+    }
+
+
+def fts_phrase(text: str) -> str:
+    # Quote each word for FTS5 MATCH.
+    words = text.split()
+    return " ".join('"' + w.replace('"', '""') + '"' for w in words)
+
+
+def search_notes(
+    conn: sqlite3.Connection,
+    text: str,
+    limit: int = SEARCH_LIMIT,
+) -> dict[str, list]:
+    # Rank matching notes by bm25.
+    query = fts_phrase(text)
+    rows = execute(conn, "notes_fts", query, limit) if query else []
+    return {
+        "Incident": [int(r["id"]) for r in rows],
+        "Agent": [r["agent"] for r in rows],
+        "Opened (UTC)": [r["opened_at"] for r in rows],
+        "Severity": [int(r["severity"]) for r in rows],
+        "Notes": [r["notes"] for r in rows],
     }

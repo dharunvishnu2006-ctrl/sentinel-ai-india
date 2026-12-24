@@ -12,7 +12,7 @@ from src.queries import run, run_many
 
 SEED = 2026
 # Bump when generated data changes shape.
-FLEET_SEED_VERSION = 2
+FLEET_SEED_VERSION = 3
 FLEET_START = datetime(2026, 10, 19)
 WEEKS = 8
 TOTAL_S = WEEKS * 7 * 24 * 3600
@@ -59,8 +59,8 @@ SIGNALS = (
     "heartbeat_missed",
 )
 NOTES = (
-    "Latency spike on queue",
-    "Restarted by supervisor",
+    "Upstream timeout on queue",
+    "Health check failed, restarted",
     "Disk nearly full",
     "Error rate above baseline",
     "Heartbeat late, recovered",
@@ -68,6 +68,17 @@ NOTES = (
     "Config drift detected",
 )
 CHOOSERS = ("least_load", "capability", "round_robin")
+# B3: names that clash once cleaned.
+N_CLASH = 3
+# B3: recruits carry a version.
+RECRUIT_NAMES = (
+    "cloudshield-agent v2.3",
+    "autopilot-agent v1.4",
+    "CloudShield-Agent  v2.4",
+    "autopilot-agent v1.10",
+    "cloudshield-scanner v3.0",
+    "autopilot-profiler v0.9",
+)
 
 
 @dataclass(frozen=True)
@@ -102,11 +113,27 @@ def _messy(name: str, style: int) -> str:
     return styles[style % len(styles)]
 
 
+def _clash(name: str, style: int) -> str:
+    # Mangle so cleaning restores it.
+    styles = ("  " + name, name.upper(), name + "  ")
+    return styles[style % len(styles)]
+
+
+def _twin(agent_id: int, messy: set[int]) -> int:
+    # Find a same-kind, tidy neighbour.
+    for step in (-5, 5, -10, 10, -15, 15):
+        other = agent_id + step
+        if 1 <= other <= N_AGENTS and other not in messy:
+            return other
+    raise ValueError(f"no twin for agent {agent_id}")
+
+
 def _agents(rng: np.random.Generator) -> list[dict[str, Any]]:
     ids = np.arange(1, N_AGENTS + 1)
     racks = rng.permutation(np.arange(N_AGENTS) % N_RACKS) + 1
     born = rng.integers(3600, 60 * 86400, N_AGENTS)
     messy = set(rng.choice(ids, N_MESSY, replace=False).tolist())
+    clash = sorted(messy)[:N_CLASH]
     rows: list[dict[str, Any]] = []
     for i, agent_id in enumerate(ids.tolist()):
         kind = KINDS[i % len(KINDS)]
@@ -119,7 +146,11 @@ def _agents(rng: np.random.Generator) -> list[dict[str, Any]]:
         pool = CAPABILITIES[kind]
         caps = rng.choice(pool, int(rng.integers(2, 4)), replace=False)
         name = f"{kind}-{agent_id:03d}"
-        if agent_id in messy:
+        if agent_id in clash:
+            twin = _twin(agent_id, messy)
+            twin_name = f"{kind}-{twin:03d}"
+            name = _clash(twin_name, clash.index(agent_id))
+        elif agent_id in messy:
             name = _messy(name, len(rows))
         rows.append(
             {
@@ -359,7 +390,7 @@ def _recruits(rng: np.random.Generator) -> list[dict[str, Any]]:
         rows.append(
             {
                 "id": agent_id,
-                "name": f"{kind}-{agent_id:03d}",
+                "name": RECRUIT_NAMES[i - N_AGENTS],
                 "kind": kind,
                 "rack": f"rack-{int(rng.integers(1, N_RACKS + 1)):02d}",
                 "supervisor_id": int(rng.integers(6, 26)),
@@ -444,6 +475,7 @@ def seed(
         for h in history
     ]
     run_many(conn, "insert_agent", agents)
+    run(conn, "fill_region")
     run_many(conn, "insert_status", history)
     run_many(conn, "insert_event", events)
     run_many(conn, "insert_task", tasks)
@@ -451,3 +483,5 @@ def seed(
     run_many(conn, "insert_incident", incidents)
     run_many(conn, "insert_heartbeat", beats)
     run(conn, "set_seed_version", version=str(FLEET_SEED_VERSION))
+    # Index notes; no triggers until B5.
+    run(conn, "rebuild_notes_fts")

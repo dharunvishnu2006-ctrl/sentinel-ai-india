@@ -6,10 +6,22 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from src import fleet_data
-from src.fleet_data import FLEET_CHART_HEIGHT, SYNTHETIC_CAPTION
+from src.fleet_data import (
+    FLEET_CHART_HEIGHT,
+    SEARCH_DEFAULT,
+    SYNTHETIC_CAPTION,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = str(ROOT / "views" / "fleet.py")
+# B3 adds the notes search panel.
+PANELS = [
+    "📏 SLA by task (lead_time_s)",
+    "🐢 Slowest 10 agents (run_time_s)",
+    "⏳ Queued over 5 minutes",
+    "🕒 Breaches by hour of day (UTC)",
+    "🔎 Search incident notes",
+]
 
 
 def _run_fleet_page():
@@ -38,8 +50,8 @@ def test_fleet_bar_charts_fixed_height():
 def test_fleet_panels_carry_synthetic_caption():
     at = _run_fleet_page()
     captions = [c.value for c in at.caption]
-    assert len(at.subheader) == 4
-    assert captions.count(SYNTHETIC_CAPTION) == len(at.subheader)
+    assert [s.value for s in at.subheader] == PANELS
+    assert captions.count(SYNTHETIC_CAPTION) == len(PANELS)
 
 
 def test_fleet_cards_match_database():
@@ -71,3 +83,25 @@ def test_fleet_data_loaders():
     assert all(s > 300 for s in queue["Queued (s)"])
     assert by_hour["Hour (UTC)"] == list(range(24))
     assert sum(by_hour["Breaches"]) > 0
+
+
+def test_fleet_page_search_box():
+    at = _run_fleet_page()
+    box = at.text_input[0]
+    assert box.value == SEARCH_DEFAULT
+    box.input("failing").run()
+    assert not at.exception
+    shown = at.dataframe[-1].value
+    with closing(fleet_data.open_fleet()) as conn:
+        expected = fleet_data.search_notes(conn, "failing")
+    assert expected["Incident"]
+    assert list(shown["Incident"]) == expected["Incident"]
+    assert all("failed" in n.lower() for n in shown["Notes"])
+
+
+def test_fleet_page_search_no_match():
+    at = _run_fleet_page()
+    at.text_input[0].input("zebra").run()
+    assert not at.exception
+    assert len(at.dataframe) == 2
+    assert at.info[-1].value == "No incident note matches those words."

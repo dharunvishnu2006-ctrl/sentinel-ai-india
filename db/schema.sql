@@ -1,4 +1,6 @@
--- Fleet memory for v2 (B1 + B2). See docs/er.md.
+-- Fleet memory for v2 (B1 + B2 + B3). See docs/er.md.
+-- Mirrors Alembic head (migrations/); a test checks it.
+-- New columns go last, as ALTER TABLE adds them.
 -- Times are UTC text: YYYY-MM-DD HH:MM:SS.
 
 CREATE TABLE IF NOT EXISTS agents (
@@ -10,7 +12,9 @@ CREATE TABLE IF NOT EXISTS agents (
     rack          TEXT NOT NULL,
     supervisor_id INTEGER NULL REFERENCES agents (id),
     capabilities  TEXT NOT NULL,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    region        TEXT NULL,
+    name_clean    TEXT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -88,3 +92,15 @@ CREATE INDEX IF NOT EXISTS routing_agent ON routing_log (agent_id);
 CREATE INDEX IF NOT EXISTS agents_supervisor ON agents (supervisor_id);
 CREATE INDEX IF NOT EXISTS heartbeats_agent_at
     ON heartbeats (agent_id, at);
+
+-- B3: not UNIQUE; clashes are reported.
+CREATE INDEX IF NOT EXISTS agents_name_clean ON agents (name_clean);
+
+-- B3: full-text index over incident notes.
+-- No triggers until B5: filled by 'rebuild'.
+CREATE VIRTUAL TABLE IF NOT EXISTS incident_notes_fts USING fts5(
+    notes,
+    content = 'incidents',
+    content_rowid = 'id',
+    tokenize = 'porter unicode61'
+);

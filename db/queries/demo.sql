@@ -34,3 +34,20 @@ DROP TABLE heartbeats;
 
 -- name: drop_fleet_meta
 DROP TABLE fleet_meta;
+
+-- B3 migration tests: a pre-Alembic, B2-shape file.
+
+-- name: legacy_insert_agent
+INSERT INTO agents
+    (id, name, kind, rack, supervisor_id, capabilities, created_at)
+VALUES
+    (:id, :name, :kind, :rack, :supervisor_id, :capabilities,
+     :created_at);
+
+-- name: drop_alembic_version
+DROP TABLE alembic_version;
+
+-- name: agent_regions
+SELECT id, rack, region, name_clean
+FROM agents
+ORDER BY id;

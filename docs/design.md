@@ -240,7 +240,145 @@ Timings on the large fleet:
   flagged by the rule, not diagnosed") and a caption with this rate,
   computed from the database. A statistical check arrives in S26.
 - Agents with no finished run are not ranked on the leaderboard and
-  have no trend line.
+  have no trend line. 
+
+## v2 B3 — Text, Python and safety
+
+Queries: `db/queries/text.sql`, `migrations.sql`, `schema_info.sql`,
+`safety.sql`. Data access: `src/db.py`. Migrations: `alembic.ini`,
+`migrations/versions/0001-0004`. Page: the Fleet page's 5th panel,
+"Search incident notes". Numbers: `python scripts/measure_b3.py`.
+Packages added: SQLAlchemy 2.1.10, alembic 1.20.1, Mako 1.4.3 (pulled
+in by alembic).
+
+### The data-access rule
+
+| Job | Tool | Where |
+|---|---|---|
+| Create and update rows | ORM (`Agent`, `Task`, `Event`, `Incident`) | `add_agent`, `session_scope` |
+| Reports with optional filters | SQLAlchemy Core | `list_tasks(agent, status, since)` |
+| The one hand-tuned query | raw SQL, `?` parameters | `notes_fts` (FTS5 MATCH, bm25) |
+| Everything else already written | named SQL files | `src.queries.run` / `src.db.execute` |
+
+- Every value is bound. `list_tasks` sends one statement with `?` in
+  it, whatever the filter text is (tested with `x' OR '1'='1`).
+- One session per request: `session_scope` commits, rolls back on
+  error, and closes in `finally`. After an error the session holds no
+  transaction and no objects (tested).
+- The seed still uses `executemany` through named SQL. Bulk inserting
+  50,000 incidents is faster there, and the seed is not an app
+  request.
+- Revisions run named SQL from `db/queries/migrations.sql`, not
+  `op.create_table`, so all SQL stays in `db/queries/`.
+
+### Data added (seed version 3, text only)
+
+- No new random draws and no new rows: 206 agents, 10,092 tasks and
+  2,000 incidents as before. SLA counts are unchanged (6,803 OK, 2,988
+  WARN, 295 breach or worse), and 199 of 206 agents are active.
+- Two of the 7 note texts were reworded: "Latency spike on queue" →
+  "Upstream timeout on queue", and "Restarted by supervisor" → "Health
+  check failed, restarted".
+- 3 of the 8 messy agents now carry a mangled copy of a tidy
+  same-kind neighbour's name. These are the duplicates to find.
+- The 6 recruits are named like `cloudshield-agent v2.3`. One is messy
+  (`CloudShield-Agent  v2.4`).
+- `agents.region` comes from the rack number (racks 1-5 north, 6-10
+  south, 11-15 east, 16-20 west). One SQL statement, `fill_region`,
+  does this for the seed and for revision 0002, so a downgrade plus
+  upgrade gets the regions back.
+- Both local files were migrated in place and rebuilt by seed version
+  (2 -> 3). No file was deleted.
+
+### Measured (seed 2026, my run, 24 Dec 2026)
+
+Names (standard fleet):
+
+| Check | Result |
+|---|---|
+| groups sharing a cleaned name | 3: ids 18+23 `router-018`, 28+33 `router-028`, 1+6 `scanner-001` |
+| raw spellings | `ROUTER-018`, `'router-028  '`, `'  scanner-001'` |
+| versions read by SUBSTR/INSTR/REPLACE | 6: v2.3, v1.4, v2.4, v1.10, v3.0, v0.9 |
+
+Search, large fleet, 50,000 notes, median of 20 runs:
+
+| Query | Time | Rows | Plan |
+|---|---|---|---|
+| `LIKE '%timeout%'` | 20.44 ms | 7,028 | `SCAN incidents` |
+| FTS `timeout`, all rows, joined, bm25-sorted | 28.30 ms | 7,028 | `SCAN incident_notes_fts VIRTUAL TABLE INDEX 0:M1` + `USE TEMP B-TREE FOR ORDER BY` |
+| FTS `timeout`, ids only | 4.12 ms | 7,028 | MATCH alone: no join, no rank |
+| FTS `timeout`, top 20 (the page) | 12.32 ms | 20 | as above, LIMIT 20 |
+| `LIKE '%failed%'` | 19.23 ms | 7,218 | `SCAN incidents` |
+| FTS `failing` (stems to "fail") | 27.99 ms all / 4.21 ms ids / 12.42 ms top 20 | 7,218 | as above |
+| `LIKE '%failing%'` | - | 0 | no stemming |
+
+- LIKE and FTS return the same incident ids for both words.
+- FTS index rows = incidents = 50,000. One `'rebuild'` takes 69.5 ms on
+  the large fleet (median of 5).
+- Standard fleet: 261 notes match `timeout` and 258 match `failing`.
+
+N+1, touching `agent.tasks` for 100 agents (5,185 tasks, standard
+fleet):
+
+| Loading | Statements | Time |
+|---|---|---|
+| lazy (default) | 101 | 79.13 ms |
+| `joinedload` | 1 | 72.38 ms |
+| `selectinload` | 2 | 43.31 ms |
+
+Files: standard 3,084,288 bytes (B2: 2,985,984); large 31,899,648 bytes
+(B2: 30,756,864).
+
+### Findings
+
+- The index lookup is 5.0x faster than the LIKE scan, and the page's
+  top-20 query is 1.7x faster. The full ranked result is 0.7x, slower
+  than LIKE: these words match 1 note in 7, and scoring plus sorting
+  7,028 rows costs more than scanning 50,000 short notes. FTS pays off
+  for selective words and for a LIMIT; that is why the page asks for 20.
+  The real gain here is stemming: 'failing' finds the 'failed' notes,
+  LIKE finds none.
+- `joinedload` sends 1 statement but repeats each agent's columns once
+  per task (5,185 wide rows). `selectinload` sends 2 statements and was
+  the fastest (43.31 ms against 72.38 ms). On a local SQLite file each
+  extra statement is nearly free; over a network (B4) the 101 round
+  trips cost far more.
+- Synthetic notes repeat only 7 strings, so bm25 ranking cannot be
+  judged on this data.
+- Version strings must not be sorted as text: as text, `v1.10` comes
+  before `v1.4`.
+
+
+### Trade-offs
+
+- `name_clean` sits beside the raw `name` and is NOT unique. A clash is
+  reported for a human, never refused (tested: both inserts succeed and
+  both show in `duplicate_clean_names`). Raw names stay as evidence.
+- Revision 0001 is the frozen B1 + B2 schema with `IF NOT EXISTS`, and
+  0002-0004 skip a column that already exists. A pre-Alembic file then
+  upgrades in place (tested), at the cost of revisions that check
+  before they alter.
+- `db/schema.sql` is kept as a mirror of head for the fast test
+  fixtures. A test builds one file from migrations and one from
+  schema.sql, and compares tables, columns, indexes, foreign keys,
+  CHECK counts and the FTS table.
+- The search box quotes each word as an FTS phrase. FTS operators typed
+  by the user (`OR`, `NEAR(`, `*`, `-`) are searched as words and
+  cannot change the query.
+
+### Known limits
+
+- No triggers until B5, as decided in B1. A new incident is indexed
+  only by the next `'rebuild'`: after a seed or reseed, after a
+  migrate, and on every `ensure_fleet_db` start. Until then the search
+  does not find it (tested).
+- Cleaning collapses runs of up to 8 spaces (three REPLACE passes), and
+  TRIM strips spaces only, not tabs.
+- SQLite here runs DDL outside a transaction ("non-transactional DDL"),
+  so a revision that fails halfway can leave a partial change.
+- Versions are read as text: "1.10" is not compared as greater than
+  "1.4".
+- synthetic notes repeat 7 strings, so bm25 ranking can't be judged on this data.
 
 ## Target look
 

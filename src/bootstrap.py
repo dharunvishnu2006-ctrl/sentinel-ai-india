@@ -2,7 +2,7 @@ import logging
 import sqlite3
 from pathlib import Path
 
-from src.db import connect, fleet_db_path, init_schema
+from src.db import connect, fleet_db_path, migrate
 from src.fleet_seed import FLEET_SEED_VERSION, seed
 from src.queries import run
 
@@ -48,6 +48,12 @@ def stored_seed_version(conn: sqlite3.Connection) -> int | None:
     return None
 
 
+def rebuild_fts(conn: sqlite3.Connection) -> None:
+    # Refill notes index; triggers wait for B5.
+    with conn:
+        run(conn, "rebuild_notes_fts")
+
+
 def rebuild_fleet(conn: sqlite3.Connection, size: str) -> None:
     # Clear and reseed in one transaction.
     with conn:
@@ -59,12 +65,12 @@ def rebuild_fleet(conn: sqlite3.Connection, size: str) -> None:
 def ensure_fleet_db(
     path: str | Path | None = None, size: str = "standard"
 ) -> dict[str, int]:
-    # Seed once; rebuild on version change.
+    # Migrate, seed once, rebuild on change.
     target = Path(path) if path else fleet_db_path()
     target.parent.mkdir(parents=True, exist_ok=True)
+    migrate(target)
     conn = connect(target)
     try:
-        init_schema(conn)
         stored = stored_seed_version(conn)
         if stored is None:
             with conn:
@@ -81,6 +87,7 @@ def ensure_fleet_db(
             )
         else:
             action = "already seeded"
+            rebuild_fts(conn)
         counts = fleet_counts(conn)
     finally:
         conn.close()

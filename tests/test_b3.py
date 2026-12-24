@@ -30,7 +30,7 @@ from src.queries import load, run
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = datetime(2026, 12, 1, 12, 0, 0)
-HEAD = "0004"
+HEAD = "0005"
 FTS = "incident_notes_fts"
 # Scan these for SQL in f-strings.
 SCANNED = [
@@ -544,21 +544,40 @@ def _has_fts(path):
 def test_migration_downgrade_works(tmp_path):
     path = tmp_path / "fleet.db"
     migrate(path)
+
     with closing(connect(path)) as conn:
         add_raw_agent(conn, 1, "  SCANNER-001", rack="rack-20")
         conn.commit()
+
+    # Undo 0005: notes column disappears.
     downgrade(path, "-1")
+    assert "notes" not in _columns(path)
+    assert _has_fts(path)
+    assert "region" in _columns(path)
+
+    # Undo through 0003: FTS and 0004 changes disappear.
+    downgrade(path, "0003")
     assert not _has_fts(path)
     assert "region" in _columns(path)
+    assert "name_clean" in _columns(path)
+
+    # Undo to 0001: region and name_clean disappear.
     downgrade(path, "0001")
     assert "region" not in _columns(path)
     assert "name_clean" not in _columns(path)
+
+    # Rebuild to the latest revision.
     migrate(path)
-    assert _columns(path)[-2:] == ["region", "name_clean"]
+
+    assert _columns(path)[-3:] == ["region", "name_clean", "notes"]
     assert _has_fts(path)
+
     with closing(connect(path)) as conn:
         row = run(conn, "agent_regions")[0]
-        assert (row["region"], row["name_clean"]) == ("west", "scanner-001")
+        assert (row["region"], row["name_clean"]) == (
+            "west",
+            "scanner-001",
+        )
         assert execute(conn, "alembic_head")[0]["version_num"] == HEAD
 
 

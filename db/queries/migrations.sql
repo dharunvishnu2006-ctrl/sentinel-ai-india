@@ -160,3 +160,9 @@ DROP INDEX IF EXISTS agents_name_clean;
 
 -- name: m0003_drop_name_clean
 ALTER TABLE agents DROP COLUMN name_clean;
+
+-- name: m0005_add_notes
+ALTER TABLE agents ADD COLUMN notes TEXT NULL;
+
+-- name: m0005_drop_notes
+ALTER TABLE agents DROP COLUMN notes;

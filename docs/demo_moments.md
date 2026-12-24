@@ -3,3 +3,6 @@
   shows CloudShield and AutoPilot as "not reachable", with the UTC time.
 - 20 Dec 2026, v2 B1: restart - nothing is lost; and an agent's status
   two hours ago, straight from history.
+- 21 Dec 2026, v2 B2: switch INNER JOIN to LEFT JOIN and six idle
+  agents appear that were silently missing; the degrading flag says
+  honestly that 1 in 24 agents trips it by chance.

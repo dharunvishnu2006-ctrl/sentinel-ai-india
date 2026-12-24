@@ -52,3 +52,36 @@ rejected, what I learned, and the time it took.
   four places can quietly disagree.
 - **Time:** before B1 07:16-07:40; B1 07:44-09:10 (about 1.5 h; guide
   estimate 2 h).
+
+### v2 B2 - Reading across tables (steps 140-149, 163) - 21 Dec 2026
+
+- **What Claude Code built:** joins.sql, chains.sql, ranking.sql and
+  trends.sql (INNER vs LEFT, idle agents, FULL OUTER JOIN of agents and
+  heartbeats, self join, correlated vs JOIN vs CTE, a recursive
+  delegation chain with a depth limit, ROW_NUMBER/RANK/DENSE_RANK,
+  PERCENT_RANK and NTILE, LAG, FIRST_VALUE, both LAST_VALUE frames, a
+  7-run moving average); the Fleet Insights page; a heartbeats table
+  and 6 idle recruits; a seed version so old fleet.db files rebuild
+  themselves; 30 new tests (111 -> 141).
+- **What I changed, caught or rejected:** decided heartbeats live in
+  their own table with no foreign key, so unknown senders are seen, not
+  refused; decided recruits are added after all B1 draws so B1 numbers
+  stay the same. Caught that the live demo would keep B1's fleet
+  (bootstrap only seeded an empty file), so asked for a seed version;
+  pinned the "slower than N%" direction; made the recruits' status and
+  the 193 -> 199 change explicit. Worked out that the degrading rule
+  fires on 1 in 24 agents by chance (about 8 expected, 6 flagged), so
+  the page now says "flagged by the rule, not diagnosed". Claude Code
+  found that Python's round() rounds half to even while SQLite does
+  not (one agent at 32.25 shifted 117 places), and that SQL ranking was
+  2x slower than Python because of an index (B4).
+- **By hand:** fastest_per_rack with PARTITION BY rack and DENSE_RANK,
+  a rack parameter for the test helper, and a test with a tie inside a
+  rack (142 tests).
+- **What I learned:** INNER JOIN drops rows with no match, silently;
+  DENSE_RANK keeps ties without a gap, ROW_NUMBER invents an order; LAG
+  needs ORDER BY and PARTITION BY; the default window frame ends at the
+  current row, so LAST_VALUE returns the current run; a depth limit
+  stops a cycle but does not detect it.
+- **Time:** 21 Dec 07:31-10:55 (about 3.5 h; guide estimate 2.5 h);
+  one change myself 24 Dec 11:30-12:00.

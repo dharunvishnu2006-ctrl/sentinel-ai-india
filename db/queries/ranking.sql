@@ -1,4 +1,3 @@
-
 -- B2 step 3: ranking agents by average run_time_s.
 -- Rank on the shown value, ROUND(avg, 1), so shown ties are real
 -- ties. Order is ascending: place 1 is the fastest agent.

@@ -606,3 +606,13 @@ def test_legacy_db_upgrades_in_place(tmp_path):
         assert run(conn, "count_notes_fts")[0]["n"] == 1
         assert len(execute(conn, "notes_fts", "failing", -1)) == 1
         assert execute(conn, "alembic_head")[0]["version_num"] == HEAD
+
+
+def test_orm_columns_match_migrated_schema(tmp_path):
+    path = tmp_path / "test.db"
+
+    migrate(path)
+
+    orm_columns = [column.name for column in Agent.__table__.columns]
+
+    assert orm_columns == _columns(path)

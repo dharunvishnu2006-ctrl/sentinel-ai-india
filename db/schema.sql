@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS agents (
     created_at    TEXT NOT NULL,
     region        TEXT NULL,
     name_clean    TEXT NULL,
-    notes TEXT NULL
+    notes         TEXT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tasks (

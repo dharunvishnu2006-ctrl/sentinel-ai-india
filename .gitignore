@@ -14,3 +14,4 @@ sentinel.log
 data/sentinel_large.db
 models/
 data/fleet.db
+test.db

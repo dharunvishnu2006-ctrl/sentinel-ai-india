@@ -179,6 +179,7 @@ class Agent(Base):
     created_at: Mapped[str] = mapped_column(Text)
     region: Mapped[str | None] = mapped_column(Text)
     name_clean: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
 
     tasks: Mapped[list["Task"]] = relationship(
         back_populates="agent",

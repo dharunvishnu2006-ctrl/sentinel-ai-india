@@ -246,7 +246,7 @@ Timings on the large fleet:
 
 Queries: `db/queries/text.sql`, `migrations.sql`, `schema_info.sql`,
 `safety.sql`. Data access: `src/db.py`. Migrations: `alembic.ini`,
-`migrations/versions/0001-0004`. Page: the Fleet page's 5th panel,
+`migrations/versions/0001-0005`. Page: the Fleet page's 5th panel,
 "Search incident notes". Numbers: `python scripts/measure_b3.py`.
 Packages added: SQLAlchemy 2.1.10, alembic 1.20.1, Mako 1.4.3 (pulled
 in by alembic).

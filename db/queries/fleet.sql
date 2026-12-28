@@ -1,5 +1,9 @@
 -- Fleet questions for the dashboard. :now is a bound time.
 -- run_time_s = started_at -> finished_at (time on the agent).
+-- Averages show tenths, exact half up, in whole numbers:
+--   (20 * SUM + COUNT) / (2 * COUNT) / 10.0, integer division.
+-- ROUND(AVG(), 1) rounds a float: 9138 / 40 = 228.45 is stored
+-- as 228.4499..., so ROUND gives 228.4 where 228.5 is right.
 
 -- name: active_agents
 SELECT id, name, kind, rack, supervisor_id
@@ -19,7 +23,8 @@ ORDER BY id;
 -- name: slowest_10
 SELECT agent_id,
        COUNT(*) AS n_runs,
-       ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+       (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+        + COUNT(*)) / (2 * COUNT(*)) / 10.0
            AS avg_run_time_s
 FROM tasks
 WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
@@ -41,7 +46,8 @@ ORDER BY created_at, id;
 SELECT a.id AS agent_id,
        a.name,
        COUNT(*) AS n_runs,
-       ROUND(AVG(unixepoch(t.finished_at) - unixepoch(t.started_at)), 1)
+       (20 * SUM(unixepoch(t.finished_at) - unixepoch(t.started_at))
+        + COUNT(*)) / (2 * COUNT(*)) / 10.0
            AS avg_run_time_s
 FROM tasks AS t
 INNER JOIN agents AS a ON a.id = t.agent_id

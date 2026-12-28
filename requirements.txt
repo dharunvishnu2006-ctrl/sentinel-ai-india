@@ -51,6 +51,7 @@ plotly==6.7.0
 pluggy==1.6.0
 pre_commit==4.6.1
 protobuf==7.34.1
+psycopg[binary]==3.3.11
 pyarrow==23.0.1
 pycodestyle==2.14.0
 pydantic==2.13.4

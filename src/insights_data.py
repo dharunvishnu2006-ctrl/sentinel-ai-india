@@ -1,6 +1,7 @@
 import math
 import sqlite3
 
+from src.db import to_db_time
 from src.queries import run
 
 # Match the SQL recursion depth limit.
@@ -17,7 +18,7 @@ def idle_agents(conn: sqlite3.Connection) -> dict[str, list]:
         "Agent": [r["name"] for r in rows],
         "Kind": [r["kind"] for r in rows],
         "Rack": [r["rack"] for r in rows],
-        "Joined (UTC)": [r["created_at"] for r in rows],
+        "Joined (UTC)": [to_db_time(r["created_at"]) for r in rows],
     }
 
 

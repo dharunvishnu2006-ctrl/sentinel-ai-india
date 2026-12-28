@@ -9,6 +9,7 @@ from src.fleet_data import (
     SEARCH_LIMIT,
     SYNTHETIC_CAPTION,
     breaches_by_hour,
+    db_labels,
     open_fleet,
     queued_tasks,
     search_notes,
@@ -17,8 +18,10 @@ from src.fleet_data import (
 )
 from src.fleet_seed import FLEET_NOW
 
+labels = db_labels()
+
 st.title("🛰 Fleet")
-st.caption(f"Fleet memory in SQLite, as of {FLEET_NOW} UTC")
+st.caption(f"Fleet memory in {labels['db']}, as of {FLEET_NOW} UTC")
 
 with closing(open_fleet()) as conn:
     cards = sla_cards(conn)
@@ -72,7 +75,8 @@ with closing(open_fleet()) as conn:
 if found["Incident"]:
     st.dataframe(found, hide_index=True)
     shown = len(found["Incident"])
-    st.caption(f"{shown} best by bm25 (limit {SEARCH_LIMIT})")
+    rank = labels["rank"]
+    st.caption(f"{shown} best by {rank} (limit {SEARCH_LIMIT})")
 else:
     st.info("No incident note matches those words.")
 st.caption(SYNTHETIC_CAPTION)

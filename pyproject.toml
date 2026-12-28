@@ -19,3 +19,9 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 include = ["src*"]
+
+[tool.mypy]
+# Name modules by folder path from the root,
+# so migrations/env.py and migrations_pg/env.py
+# become migrations.env and migrations_pg.env.
+explicit_package_bases = true

@@ -84,13 +84,16 @@ ORDER BY a.id;
 -- The inner AVG re-runs once per agent row.
 SELECT a.id AS agent_id,
        a.name,
-       ROUND((
-           SELECT AVG(unixepoch(t.finished_at) - unixepoch(t.started_at))
+       -- Tenths, exact half up (see fleet.sql).
+       (
+           SELECT (20 * SUM(unixepoch(t.finished_at)
+                            - unixepoch(t.started_at))
+                   + COUNT(*)) / (2 * COUNT(*)) / 10.0
            FROM tasks AS t
            WHERE t.agent_id = a.id
              AND t.started_at IS NOT NULL
              AND t.finished_at IS NOT NULL
-       ), 1) AS avg_run_time_s
+       ) AS avg_run_time_s
 FROM agents AS a
 WHERE (
     SELECT AVG(unixepoch(t.finished_at) - unixepoch(t.started_at))
@@ -109,12 +112,17 @@ ORDER BY a.id;
 -- One GROUP BY pass, joined to the fleet mean.
 SELECT a.id AS agent_id,
        a.name,
-       ROUND(r.avg_run_time_s, 1) AS avg_run_time_s
+       -- Tenths, exact half up (see fleet.sql).
+       (20 * r.sum_s + r.n_runs) / (2 * r.n_runs) / 10.0
+           AS avg_run_time_s
 FROM agents AS a
 INNER JOIN (
     SELECT agent_id,
            AVG(unixepoch(finished_at) - unixepoch(started_at))
-               AS avg_run_time_s
+               AS avg_run_time_s,
+           SUM(unixepoch(finished_at) - unixepoch(started_at))
+               AS sum_s,
+           COUNT(*) AS n_runs
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
     GROUP BY agent_id

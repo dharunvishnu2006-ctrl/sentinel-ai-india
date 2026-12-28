@@ -10,9 +10,12 @@
 SELECT agent_id,
        COUNT(*) AS n_tasks,
        COUNT(finished_at) AS n_finished,
-       ROUND(AVG(lead_time_s), 1) AS avg_lead_time_s,
+       -- Tenths, exact half up (see fleet.sql).
+       (20 * SUM(lead_time_s) + COUNT(lead_time_s))
+           / (2 * COUNT(lead_time_s)) / 10.0 AS avg_lead_time_s,
        MAX(lead_time_s) AS max_lead_time_s,
-       ROUND(AVG(run_time_s), 1) AS avg_run_time_s,
+       (20 * SUM(run_time_s) + COUNT(run_time_s))
+           / (2 * COUNT(run_time_s)) / 10.0 AS avg_run_time_s,
        MAX(run_time_s) AS max_run_time_s,
        CASE
            WHEN AVG(lead_time_s) < 60 THEN 'SLA_OK'

@@ -1,13 +1,18 @@
 -- B2 step 3: ranking agents by average run_time_s.
--- Rank on the shown value, ROUND(avg, 1), so shown ties are real
+-- Rank on the shown value (avg to tenths), so shown ties are real
 -- ties. Order is ascending: place 1 is the fastest agent.
 -- Agents with no finished run are not ranked.
+-- Averages show tenths, exact half up, in whole numbers:
+--   (20 * SUM + COUNT) / (2 * COUNT) / 10.0, integer division.
+-- ROUND(AVG(), 1) rounds a float: 9138 / 40 = 228.45 is stored
+-- as 228.4499..., so ROUND gives 228.4 where 228.5 is right.
 
 -- name: rank_side_by_side
 -- ROW_NUMBER splits a tie; RANK and DENSE_RANK keep it.
 WITH agent_avg AS (
     SELECT agent_id,
-           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+            + COUNT(*)) / (2 * COUNT(*)) / 10.0
                AS avg_run_time_s
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
@@ -27,7 +32,8 @@ ORDER BY g.avg_run_time_s, g.agent_id;
 -- Fastest per kind; a tie keeps both.
 WITH agent_avg AS (
     SELECT agent_id,
-           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+            + COUNT(*)) / (2 * COUNT(*)) / 10.0
                AS avg_run_time_s
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
@@ -54,7 +60,8 @@ ORDER BY kind, agent_id;
 -- NTILE needs a tie-break to be repeatable.
 WITH agent_avg AS (
     SELECT agent_id,
-           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+            + COUNT(*)) / (2 * COUNT(*)) / 10.0
                AS avg_run_time_s
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
@@ -72,10 +79,13 @@ ORDER BY avg_run_time_s, agent_id;
 -- DENSE_RANK, never ROW_NUMBER: tied agents share a place.
 -- slower_than_pct = share of the other ranked agents that are
 -- strictly faster: fastest 0, slowest 100.
+-- = 100 * PERCENT_RANK(), i.e. 100 * (RANK - 1) / (n - 1),
+-- rounded half up in whole numbers, not on a float.
 WITH agent_avg AS (
     SELECT agent_id,
            COUNT(*) AS n_runs,
-           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+            + COUNT(*)) / (2 * COUNT(*)) / 10.0
                AS avg_run_time_s
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
@@ -87,11 +97,13 @@ SELECT DENSE_RANK() OVER (ORDER BY g.avg_run_time_s) AS place,
        a.kind,
        g.n_runs,
        g.avg_run_time_s,
-       CAST(ROUND(
-           100 * PERCENT_RANK() OVER (ORDER BY g.avg_run_time_s)
-       ) AS INTEGER) AS slower_than_pct
+       CASE WHEN c.n = 1 THEN 0
+            ELSE (200 * (RANK() OVER (ORDER BY g.avg_run_time_s) - 1)
+                  + c.n - 1) / (2 * (c.n - 1))
+       END AS slower_than_pct
 FROM agent_avg AS g
 INNER JOIN agents AS a ON a.id = g.agent_id
+CROSS JOIN (SELECT COUNT(*) AS n FROM agent_avg) AS c
 ORDER BY place, g.agent_id;
 
 -- name: finished_run_times
@@ -105,7 +117,8 @@ WHERE started_at IS NOT NULL AND finished_at IS NOT NULL;
 -- Fastest agent per rack; ties keep all agents.
 WITH agent_avg AS (
     SELECT agent_id,
-           ROUND(AVG(unixepoch(finished_at) - unixepoch(started_at)), 1)
+           (20 * SUM(unixepoch(finished_at) - unixepoch(started_at))
+            + COUNT(*)) / (2 * COUNT(*)) / 10.0
                AS avg_run_time_s
     FROM tasks
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL

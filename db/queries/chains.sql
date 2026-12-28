@@ -22,7 +22,10 @@ WITH runs AS (
     WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
 ),
 per_agent AS (
-    SELECT agent_id, AVG(run_time_s) AS avg_run_time_s
+    SELECT agent_id,
+           AVG(run_time_s) AS avg_run_time_s,
+           SUM(run_time_s) AS sum_s,
+           COUNT(*) AS n_runs
     FROM runs
     GROUP BY agent_id
 ),
@@ -32,7 +35,9 @@ fleet AS (
 )
 SELECT a.id AS agent_id,
        a.name,
-       ROUND(p.avg_run_time_s, 1) AS avg_run_time_s
+       -- Tenths, exact half up (see fleet.sql).
+       (20 * p.sum_s + p.n_runs) / (2 * p.n_runs) / 10.0
+           AS avg_run_time_s
 FROM per_agent AS p
 INNER JOIN agents AS a ON a.id = p.agent_id
 CROSS JOIN fleet AS f

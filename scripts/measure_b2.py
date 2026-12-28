@@ -100,7 +100,7 @@ def python_places(conn: sqlite3.Connection) -> dict[int, int]:
     for r in run(conn, "finished_run_times"):
         sums[r["agent_id"]] += r["run_time_s"]
         counts[r["agent_id"]] += 1
-    # Round half up, like SQLite ROUND.
+    # Round half up, exact; float ROUND may not.
     avg = {
         a: (Decimal(sums[a]) / counts[a]).quantize(TENTH, ROUND_HALF_UP) for a in sums
     }

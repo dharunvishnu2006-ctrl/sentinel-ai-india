@@ -105,3 +105,22 @@ def test_fleet_page_search_no_match():
     assert not at.exception
     assert len(at.dataframe) == 2
     assert at.info[-1].value == "No incident note matches those words."
+
+
+DB_TIME_TEXT = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$"
+
+
+def test_fleet_page_names_sqlite():
+    at = _run_fleet_page()
+    captions = [c.value for c in at.caption]
+    assert captions[0].startswith("Fleet memory in SQLite,")
+    assert any(" best by bm25 " in c for c in captions)
+    assert not any("PostgreSQL" in c or "ts_rank" in c for c in captions)
+
+
+def test_fleet_page_times_plain_utc():
+    at = _run_fleet_page()
+    queue, found = at.dataframe[1].value, at.dataframe[2].value
+    assert len(queue) and len(found)
+    assert queue["Created (UTC)"].str.match(DB_TIME_TEXT).all()
+    assert found["Opened (UTC)"].str.match(DB_TIME_TEXT).all()

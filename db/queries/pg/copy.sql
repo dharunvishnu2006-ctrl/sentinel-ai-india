@@ -3,9 +3,10 @@
 -- a value PostgreSQL cannot type aborts the whole copy.
 
 -- Empty every fleet table; ids restart.
+-- task_logs (0002) references tasks, so it goes too.
 -- name: pg_truncate_fleet
-TRUNCATE routing_log, agent_status_history, heartbeats, fleet_meta,
-         incidents, events, tasks, agents
+TRUNCATE task_logs, routing_log, agent_status_history, heartbeats,
+         fleet_meta, incidents, events, tasks, agents
 RESTART IDENTITY;
 
 -- name: pg_insert_agents
@@ -75,3 +76,28 @@ FROM incidents;
 SELECT setval(pg_get_serial_sequence('heartbeats', 'id'),
               COALESCE(MAX(id), 0) + 1, false) AS next_id
 FROM heartbeats;
+
+-- Rebuild task_logs from the copied tasks.
+-- Same rule as revision 0002's fill.
+-- name: pg_fill_task_logs
+INSERT INTO task_logs (task_id, agent_id, status, at)
+SELECT id, agent_id, 'queued', created_at
+FROM tasks
+UNION ALL
+SELECT id, agent_id, 'running', started_at
+FROM tasks
+WHERE started_at IS NOT NULL
+UNION ALL
+SELECT id, agent_id, status, finished_at
+FROM tasks
+WHERE finished_at IS NOT NULL;
+
+-- Rows task_logs must hold for these tasks.
+-- name: pg_expected_task_logs
+SELECT COUNT(*)
+       + COUNT(started_at)
+       + COUNT(finished_at) AS n
+FROM tasks;
+
+-- name: pg_count_task_logs
+SELECT COUNT(*) AS n FROM task_logs;

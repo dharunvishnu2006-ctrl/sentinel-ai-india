@@ -150,3 +150,54 @@ DROP TABLE IF EXISTS tasks;
 
 -- name: pg_m0001_drop_agents
 DROP TABLE IF EXISTS agents;
+
+-- pg_m0002: task_logs, one row per status change.
+-- Monthly RANGE partitions on at; static DDL only.
+-- name: pg_m0002_table_task_logs
+CREATE TABLE IF NOT EXISTS task_logs (
+    task_id  INTEGER NOT NULL REFERENCES tasks (id),
+    agent_id INTEGER NOT NULL,
+    status   TEXT NOT NULL CHECK (status IN (
+                 'queued', 'running', 'done', 'failed')),
+    at       TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (task_id, status, at)
+) PARTITION BY RANGE (at);
+
+-- name: pg_m0002_part_2026_10
+CREATE TABLE IF NOT EXISTS task_logs_2026_10 PARTITION OF task_logs
+    FOR VALUES FROM ('2026-10-01 00:00:00+00')
+               TO ('2026-11-01 00:00:00+00');
+
+-- name: pg_m0002_part_2026_11
+CREATE TABLE IF NOT EXISTS task_logs_2026_11 PARTITION OF task_logs
+    FOR VALUES FROM ('2026-11-01 00:00:00+00')
+               TO ('2026-12-01 00:00:00+00');
+
+-- name: pg_m0002_part_2026_12
+CREATE TABLE IF NOT EXISTS task_logs_2026_12 PARTITION OF task_logs
+    FOR VALUES FROM ('2026-12-01 00:00:00+00')
+               TO ('2027-01-01 00:00:00+00');
+
+-- Rows outside every month land here.
+-- name: pg_m0002_part_default
+CREATE TABLE IF NOT EXISTS task_logs_default PARTITION OF task_logs
+    DEFAULT;
+
+-- queued at created_at, running at started_at,
+-- done|failed at finished_at.
+-- name: pg_m0002_fill_task_logs
+INSERT INTO task_logs (task_id, agent_id, status, at)
+SELECT id, agent_id, 'queued', created_at
+FROM tasks
+UNION ALL
+SELECT id, agent_id, 'running', started_at
+FROM tasks
+WHERE started_at IS NOT NULL
+UNION ALL
+SELECT id, agent_id, status, finished_at
+FROM tasks
+WHERE finished_at IS NOT NULL;
+
+-- Dropping the parent drops every partition.
+-- name: pg_m0002_drop_task_logs
+DROP TABLE IF EXISTS task_logs;

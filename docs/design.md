@@ -202,6 +202,12 @@ Timings on the large fleet:
   SQLite shows 32.3, Python showed 32.2, and that one place shifted 117
   dense places below it. The Python side now uses
   `Decimal.quantize(ROUND_HALF_UP)`, and the two agree.
+- Correction (v2 B4): this holds only when the average is stored
+  exactly, like 32.25. Agent 67 averages 228.45 s, which SQLite stores
+  as 228.4499..., so its ROUND showed 228.4 where half up gives 228.5.
+  The B4 parity test with PostgreSQL found it. Since B4 every average
+  is rounded in whole numbers, (20 * SUM + COUNT) / (2 * COUNT) / 10.0,
+  and both databases show 228.5.
 - The recursive chain costs one query per agent; the loop costs one
   per level. The tree is only 3 levels deep, so the gain is 2.0x; it
   grows with depth.
@@ -216,6 +222,9 @@ Timings on the large fleet:
   chance. "Slower than N% of the fleet" is
   `ROUND(100 * PERCENT_RANK())` ascending: fastest 0, slowest 100.
   Agents with no finished run are not ranked.
+  Since v2 B4, "Slower than %" is worked out in whole numbers from
+  RANK() - 1 and the agent count: the float ROUND showed 57 where 58
+  is right.
 - The recursive chain uses UNION ALL plus `depth < 10`. On a supervisor
   cycle it stops at depth 10 (11 rows) instead of looping forever.
 - `trends.sql` keeps two labelled traps for the tests:
@@ -380,6 +389,29 @@ Files: standard 3,084,288 bytes (B2: 2,985,984); large 31,899,648 bytes
   "1.4".
 - synthetic notes repeat 7 strings, so bm25 ranking can't be judged on this data.
 
+## v2 B4 — PostgreSQL and speed
+
+My run of `scripts/measure_b4.py` on `sentinel_large` (100,682 tasks),
+PostgreSQL 17.11, 28 Dec 2026.
+
+| Measurement | Before | After |
+|---|---|---|
+| Agent 67 average (float vs exact half up) | 228.4 (SQLite) | 228.5 (PostgreSQL) |
+| Leaderboard SQL after the exact rounding (B2 vs now) | 242.14 ms | 243.09 ms |
+| GIN, 100,000 rows, `@> '["triage"]'` | 15.39 ms Seq Scan | 3.31 ms Bitmap Index Scan |
+| GIN, 206 agents | - | 0.041 ms Seq Scan (rightly) |
+| Composite (agent_id, created_at): agent_id = 5 | - | 0.10 ms Bitmap Index Scan |
+| Composite: created_at alone, one day | - | 9.13 ms Seq Scan |
+| 10,000 inserts: 3 indexes vs 7 | 39.16 ms | 80.39 ms |
+| VACUUM ANALYZE (TEMP copy), agent 5 | 0.15 ms Bitmap Heap Scan | 0.09 ms Index Only Scan |
+| Pool off vs on, per query (50 queries) | 54.33 ms | 26.46 ms |
+| Two writers x 1,000: SQLite vs PostgreSQL | 24950.9 ms, 1 failed | 440.8 ms, 0 failed |
+| degrading_agents with (agent_id, finished_at, id) | 190.71 ms | 168.35 ms |
+
+- Index verdict: no candidate won (rule: 20% faster on a query that
+  uses it, none 25% slower), so there is no revision 0003.
+- Noise: slowest_10_named showed x0.61 with an index it did not use.
+
 ## Target look
 
 ![Target look](design/target_look.png)
@@ -393,12 +425,15 @@ alerts, logins and compliance lines are not real.
   ADR 002 (v2 brings the NumPy routing brain).
 - Check whether anything still uses seaborn, plotly or matplotlib;
   if not, remove them from requirements.txt.
-- Ranking speed: try a covering index on (agent_id, started_at,
-  finished_at), or a stored run_time_s column, and re-measure the
-  246.78 ms leaderboard against the 70.0 ms plain scan.
+- Ranking speed on SQLite: try a covering index or a stored
+  run_time_s column. (B4 tried the covering index on PostgreSQL:
+  the planner never chose it, and forcing it made the leaderboard
+  about 2x slower.)
 - Black (88) re-joins lines wrapped at 76; decide with appa: set Black to 76
   for the whole repo in its own commit, or relax the 76 rule.  
-- Ranking speed: try a covering index on (agent_id, started_at,
-  finished_at), or a stored run_time_s column, and re-measure the
-  leaderboard (242.14 ms in my run) against a plain scan.  
 - Cycle detection: stop recursion when an agent already appears in the visited path, preventing infinite loops.  
+- A separate owner role for migrations; the app role keeps only
+  SELECT, INSERT, UPDATE and DELETE.
+- If the ORM is ever used on PostgreSQL, the Agent model needs JSONB
+  and BOOLEAN types.
+- events.payload is still TEXT; JSONB on PostgreSQL.

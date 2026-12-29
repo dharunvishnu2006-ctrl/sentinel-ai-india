@@ -1,7 +1,8 @@
 """Copy the SQLite fleet into PostgreSQL (v2 B4).
 
-One transaction: empty the target, copy every table, reset the
-id sequences, count both sides. Any mismatch rolls it all back.
+One transaction: empty the target, copy every table, rebuild
+task_logs from tasks, reset the id sequences, count both sides.
+Any mismatch rolls it all back.
 Python turns text times, 0/1 flags, comma lists and integer
 event ids into real types; a value that will not convert stops
 the copy, because that is a bad value SQLite let in.
@@ -10,7 +11,7 @@ the copy, because that is a bad value SQLite let in.
 import json
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
@@ -69,6 +70,8 @@ class CopyReport:
     sqlite_counts: dict[str, int]
     pg_counts: dict[str, int]
     next_ids: dict[str, int]
+    # Tables built in PostgreSQL only.
+    derived: dict[str, int] = field(default_factory=dict)
 
 
 def to_utc(value: str | None) -> datetime | None:
@@ -127,6 +130,7 @@ def copy_fleet(source: sqlite3.Connection, engine: Engine) -> CopyReport:
                 f"pg_insert_{table}",
                 (convert_row(table, r) for r in rows),
             )
+        logs = fill_task_logs(pg)
         for table in SEQUENCE_TABLES:
             found = run(pg, f"pg_reset_seq_{table}")
             next_ids[table] = int(found[0]["next_id"])
@@ -134,4 +138,14 @@ def copy_fleet(source: sqlite3.Connection, engine: Engine) -> CopyReport:
         if after != before:
             # Raising here rolls back everything.
             raise CopyError(f"row counts differ: {before} vs {after}")
-    return CopyReport(before, after, next_ids)
+    return CopyReport(before, after, next_ids, {"task_logs": logs})
+
+
+def fill_task_logs(pg: Any) -> int:
+    # Derive status changes; check the count.
+    run(pg, "pg_fill_task_logs")
+    want = int(run(pg, "pg_expected_task_logs")[0]["n"])
+    got = int(run(pg, "pg_count_task_logs")[0]["n"])
+    if got != want:
+        raise CopyError(f"task_logs has {got} rows, expected {want}")
+    return got

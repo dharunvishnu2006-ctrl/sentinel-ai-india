@@ -7,6 +7,7 @@ Tests that write roll their transaction back.
 """
 
 import os
+import re
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -43,8 +44,17 @@ FLEET_TABLES = sorted(
         "agent_status_history",
         "heartbeats",
         "fleet_meta",
+        "task_logs",
     ]
 )
+PARTITIONS = [
+    "task_logs_2026_10",
+    "task_logs_2026_11",
+    "task_logs_2026_12",
+    "task_logs_default",
+]
+ALL_TABLES = sorted(FLEET_TABLES + PARTITIONS)
+PARTITION = re.compile(r"\btask_logs_(?:\d{4}_\d{2}|default)\b")
 
 
 def _test_url() -> str | None:
@@ -219,6 +229,42 @@ def test_tsvector_needs_no_rebuild(pg_tx):
     assert ids == [999_999]
 
 
+# --- task_logs (0002) -------------------------------------------------
+
+
+def _scanned_partitions(pg, start: str, stop: str) -> set[str]:
+    plan = run(pg, "pg_explain_task_logs_week", start=start, stop=stop)
+    lines = [r["QUERY PLAN"] for r in plan]
+    return {m for line in lines for m in PARTITION.findall(line)}
+
+
+def test_task_logs_built_from_tasks(pg):
+    expected = run(pg, "pg_expected_task_logs")[0]["n"]
+    assert run(pg, "pg_count_task_logs")[0]["n"] == expected > 0
+    rows = run(pg, "pg_task_logs_partitions")
+    parts = [r["partition_name"] for r in rows]
+    assert parts == PARTITIONS
+
+
+@pytest.mark.parametrize(
+    ("start", "stop", "expected"),
+    [
+        # Inside November: one partition.
+        ("2026-11-02", "2026-11-09", {"task_logs_2026_11"}),
+        # Across a month end: two.
+        (
+            "2026-11-28",
+            "2026-12-05",
+            {"task_logs_2026_11", "task_logs_2026_12"},
+        ),
+    ],
+)
+def test_partition_pruned_for_one_week(pg, start, stop, expected):
+    assert _scanned_partitions(pg, start, stop) == expected
+    week = run(pg, "pg_task_logs_week", start=start, stop=stop)
+    assert sum(r["n"] for r in week) > 0
+
+
 # --- Parity -----------------------------------------------------------
 
 
@@ -310,7 +356,7 @@ def _fleet_tables(engine) -> list[str]:
 def test_pg_downgrade_works(pg_engine, copied, fleet_db):
     assert TEST_URL is not None
     migrate_pg(TEST_URL)
-    assert _fleet_tables(pg_engine) == FLEET_TABLES
+    assert _fleet_tables(pg_engine) == ALL_TABLES
     # Close idle connections before dropping tables.
     pg_engine.dispose()
     try:
@@ -321,4 +367,4 @@ def test_pg_downgrade_works(pg_engine, copied, fleet_db):
         migrate_pg(TEST_URL)
         with closing(connect(fleet_db)) as source:
             copy_fleet(source, pg_engine)
-    assert _fleet_tables(pg_engine) == FLEET_TABLES
+    assert _fleet_tables(pg_engine) == ALL_TABLES

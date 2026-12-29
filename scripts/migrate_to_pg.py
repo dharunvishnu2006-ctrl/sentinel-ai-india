@@ -70,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
         lite = report.sqlite_counts[table]
         pg_n = report.pg_counts[table]
         print(f"  {table:<22}{lite:>9,}{pg_n:>12,}")
+    print("Built in PostgreSQL from the copied rows:")
+    for table, n in report.derived.items():
+        print(f"  {table:<22}{'-':>9}{n:>12,}")
     print("Next generated id after the sequence reset:")
     for table, next_id in report.next_ids.items():
         print(f"  {table:<22}{next_id:>9,}")

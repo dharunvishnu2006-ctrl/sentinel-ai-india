@@ -59,6 +59,8 @@ def _refuse_superuser(dbapi_conn: Any, _record: Any) -> None:
     with dbapi_conn.cursor() as cur:
         cur.execute(load("pg_is_superuser", POSTGRESQL))
         (flag,) = cur.fetchone()
+    # End the check's implicit transaction.
+    dbapi_conn.rollback()
     if flag != "off":
         dbapi_conn.close()
         raise PgConfigError("refusing to run as a superuser")

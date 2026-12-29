@@ -201,3 +201,14 @@ WHERE finished_at IS NOT NULL;
 -- Dropping the parent drops every partition.
 -- name: pg_m0002_drop_task_logs
 DROP TABLE IF EXISTS task_logs;
+
+
+-- name: pg_m0003_index_tasks_done_agent
+CREATE INDEX IF NOT EXISTS tasks_done_agent
+    ON tasks (agent_id)
+    WHERE started_at IS NOT NULL
+      AND finished_at IS NOT NULL;
+
+
+-- name: pg_m0003_drop_tasks_done_agent
+DROP INDEX IF EXISTS tasks_done_agent;

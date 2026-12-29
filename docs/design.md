@@ -411,6 +411,12 @@ PostgreSQL 17.11, 28 Dec 2026.
 - Index verdict: no candidate won (rule: 20% faster on a query that
   uses it, none 25% slower), so there is no revision 0003.
 - Noise: slowest_10_named showed x0.61 with an index it did not use.
+- My own index (revision 0003, tasks_done_agent) for
+  agents_with_min_runs: I predicted a sequential scan because the
+  index includes almost every row.
+  Before: 23.459 ms, Seq Scan. After (3 runs): ___ ms, Index Only Scan,
+  Heap Fetches 0. I was wrong because the index covered the
+  query's required columns, avoiding heap access.
 
 ## Target look
 

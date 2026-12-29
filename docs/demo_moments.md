@@ -8,3 +8,4 @@
   honestly that 1 in 24 agents trips it by chance.
 - 24 Dec 2026, v2 B3: search "failing" - the notes that say "failed"
   come up; LIKE finds none.  
+- v2 B4: The same query before and after one index: look at how many rows it had to read.  

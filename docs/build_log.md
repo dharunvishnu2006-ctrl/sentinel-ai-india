@@ -115,3 +115,13 @@ rejected, what I learned, and the time it took.
   72 ms); `-1` always undoes the newest revision.
 - **Time:** 24 Dec 14:54-16:57 (about 2 h; guide estimate 2 h); one
   change myself 16:57-17:45.  
+
+### v2 B4 · PostgreSQL and speed
+
+What Claude Code built: the PostgreSQL path behind DATABASE_URL (migrations_pg 0001–0002, 10 query overrides, the copy with equal counts on all 8 tables, the type test, JSONB and tsvector search, the parity test); task_logs partitioned by month; measure_b4.py.
+
+What I changed, caught or rejected: rejected an extra owner role and a DO block; caught a float rounding bug (agent 67: 228.4 vs 228.5; "Slower than" 57 vs 58) and chose exact half-up; caught the "SQLite"/"bm25" labels and "+00:00" times on PostgreSQL; caught that no test existed for the PostgreSQL downgrade; rejected lowering the 20% bar after seeing 14%. My own index (0003): predicted Seq Scan, got Index Only Scan, 23.46 → 11.62 ms.
+
+What I learned: least privilege; SQLite accepts 'seven', PostgreSQL refuses it; a composite index helps only from its first column; an index costs writes (39 → 80 ms for 10,000 inserts); an unused index can look faster, which is noise.
+
+Time: about 9.5 hours over three days, mostly due to PostgreSQL bugs and setup hiccups.

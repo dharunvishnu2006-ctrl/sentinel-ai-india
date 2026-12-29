@@ -409,7 +409,7 @@ PostgreSQL 17.11, 28 Dec 2026.
 | degrading_agents with (agent_id, finished_at, id) | 190.71 ms | 168.35 ms |
 
 - Index verdict: no candidate won (rule: 20% faster on a query that
-  uses it, none 25% slower), so there is no revision 0003.
+  uses it, none 25% slower), so Claude Code added no index. Revision 0003 is my own (below).
 - Noise: slowest_10_named showed x0.61 with an index it did not use.
 - My own index (revision 0003, tasks_done_agent) for
   agents_with_min_runs: I predicted a sequential scan because the

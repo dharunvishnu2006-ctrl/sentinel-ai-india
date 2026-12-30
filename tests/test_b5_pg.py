@@ -6,6 +6,7 @@ removed afterwards; the others roll back.
 """
 
 from contextlib import closing
+from datetime import datetime, timedelta
 from itertools import permutations
 
 import pytest
@@ -58,6 +59,7 @@ TRIGGERS = [
     "tasks_count_insert",
     "tasks_count_update",
     "tasks_status_rules",
+    "tasks_time_rules",
 ]
 
 
@@ -346,6 +348,42 @@ def test_reports_page_rechecks_a_stopped_replica(engine, monkeypatch):
     finally:
         reports_engine(TEST_URL).dispose()
         reports_engine.cache_clear()
+
+
+def _set_times(conn, task_id, started, finished):
+    run(
+        conn,
+        "pg_test_set_times",
+        task_id=task_id,
+        started_at=started,
+        finished_at=finished,
+    )
+
+
+def test_task_cannot_finish_before_it_started(pg_tx):
+    task_id = _add(pg_tx, "done")
+
+    base_time = datetime.fromisoformat(FLEET_NOW)
+
+    # Valid timestamps: must pass.
+    _set_times(
+        pg_tx,
+        task_id,
+        base_time,
+        base_time + timedelta(minutes=5),
+    )
+
+    # Invalid timestamps: must fail.
+    with pytest.raises(
+        IntegrityError,
+        match="finished_at cannot be before started_at",
+    ):
+        _set_times(
+            pg_tx,
+            task_id,
+            base_time + timedelta(minutes=5),
+            base_time,
+        )
 
 
 # --- Downgrade (keep last) --------------------------------------------

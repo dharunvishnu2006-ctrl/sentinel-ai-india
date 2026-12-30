@@ -54,8 +54,9 @@ ORDER BY avg_run_time_s DESC, a.id
 LIMIT 10;
 
 -- name: queued_over_5_min_named
+-- LEFT JOIN: B5 tasks may have no agent yet.
 SELECT t.id,
-       a.name,
+       COALESCE(a.name, '(unassigned)') AS name,
        t.urgency,
        t.name AS task_name,
        t.created_at,
@@ -63,7 +64,7 @@ SELECT t.id,
             CAST(:now AS TIMESTAMPTZ) - t.created_at) AS INTEGER)
            AS queued_s
 FROM tasks AS t
-INNER JOIN agents AS a ON a.id = t.agent_id
+LEFT JOIN agents AS a ON a.id = t.agent_id
 WHERE t.started_at IS NULL
   AND EXTRACT(EPOCH FROM CAST(:now AS TIMESTAMPTZ) - t.created_at) > 300
 ORDER BY t.created_at, t.id;

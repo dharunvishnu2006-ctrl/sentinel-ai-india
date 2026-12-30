@@ -17,6 +17,9 @@ from src.queries import POSTGRESQL, load
 APP_ENV = "DATABASE_URL"
 TEST_ENV = "DATABASE_URL_TEST"
 LARGE_ENV = "DATABASE_URL_LARGE"
+# B5: the read replica, reports only.
+REPORTS_ENV = "DATABASE_URL_REPORTS"
+REPORTS_TIMEOUT_S = 3
 PG_DRIVER = "postgresql+psycopg"
 POOL_SIZE = 2
 MAX_OVERFLOW = 8
@@ -66,7 +69,11 @@ def _refuse_superuser(dbapi_conn: Any, _record: Any) -> None:
         raise PgConfigError("refusing to run as a superuser")
 
 
-def make_pg_engine(url: str, pool: bool = True) -> Engine:
+def make_pg_engine(
+    url: str,
+    pool: bool = True,
+    timeout_s: int | None = None,
+) -> Engine:
     # Pool 2 + 8 overflow, or none.
     if make_url(url).drivername != PG_DRIVER:
         raise PgConfigError(f"URL must start {PG_DRIVER}://")
@@ -74,6 +81,10 @@ def make_pg_engine(url: str, pool: bool = True) -> Engine:
         "connect_args": {"options": UTC_OPTIONS},
         "hide_parameters": True,
     }
+    if timeout_s is not None:
+        options["connect_args"]["connect_timeout"] = timeout_s
+        # Notice a server that restarted.
+        options["pool_pre_ping"] = True
     if pool:
         options["pool_size"] = POOL_SIZE
         options["max_overflow"] = MAX_OVERFLOW
@@ -88,6 +99,12 @@ def make_pg_engine(url: str, pool: bool = True) -> Engine:
 def env_engine(env: str = APP_ENV) -> Engine:
     # Share one pooled engine per variable.
     return make_pg_engine(require_url(env))
+
+
+@lru_cache(maxsize=None)
+def reports_engine(url: str) -> Engine:
+    # Connect afresh on every page load.
+    return make_pg_engine(url, pool=False, timeout_s=REPORTS_TIMEOUT_S)
 
 
 def _pg_config(url: str) -> Any:

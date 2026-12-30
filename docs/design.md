@@ -418,6 +418,70 @@ PostgreSQL 17.11, 28 Dec 2026.
   Heap Fetches 0. I was wrong because the index covered the
   query's required columns, avoiding heap access.
 
+## v2 B5 — Safe assignment and honest reports
+
+PostgreSQL only. Assignment: `src/assignment.py`. Revisions: 0004
+(unassigned tasks, `agents.open_task_count`) and 0005 (triggers), SQL in
+`db/queries/pg/migrations_b5.sql`. Reports: `src/reports_data.py`, page
+`views/reports.py`. Demo: `python scripts/lost_update.py`. Numbers:
+`python scripts/measure_b5.py`.
+
+### What belongs in a trigger
+
+A rule belongs in a trigger when it must hold whoever writes: a page, a
+script or someone typing SQL.
+
+| Rule | Where | Why |
+|---|---|---|
+| queued -> running -> done or failed | trigger | A CHECK sees only the new row; this rule compares old and new |
+| `open_task_count` matches the tasks | trigger | A stored copy goes wrong the first time one writer forgets it |
+| Only a queued task may lack an agent | CHECK | One row is enough to decide, so no trigger is needed |
+| The agent must exist | foreign key | Built in |
+
+### What does not
+
+| Work | Where | Why |
+|---|---|---|
+| Choosing the agent | Python | It is policy: it changes often and needs tests |
+| Writing the `task_assigned` event | `assign_task` | Only the caller knows why and when; a bulk copy must not invent events |
+| Refusing a second assigner | `assign_task`, with a row lock | The caller must be told, and choose what to do next |
+| Calls to other systems, slow work | Python, after the commit | A trigger holds its locks until the transaction ends |
+
+A trigger is hidden from anyone reading the Python, so there are only
+these two rules, and `src/assignment.py` says who changes the load.
+
+### Decisions
+
+- The trigger alone changes the load. If `assign_task` changed it too,
+  each task would count twice. Both are in one transaction, so a
+  rollback undoes both.
+- An open task has an agent and is queued or running. Assigning a task
+  does not start it.
+- The status trigger checks updates, not inserts: the SQLite copy
+  inserts tasks that are already finished.
+- `SELECT ... FOR UPDATE` makes the second assigner wait, then see the
+  task is taken. Without it both read "no agent", both write, and the
+  first assignment is lost with no error.
+- The Reports page never falls back to the primary. If the replica is
+  unset, down or really a primary, the page says so.
+- The Reports page opens a new replica connection on every load and
+  caches nothing. A pooled connection can outlive a replica that is
+  shutting down, and would keep showing its data.
+- In the funnel, finished includes failed, so it agrees with the Fleet
+  page's SLA cards. Within SLA is a lead time under 300 s.
+
+### Known limits
+
+- `task_logs` is built from `tasks` when the fleet is copied. A live
+  status change does not add a row.
+- `scripts/migrate_to_pg.py` empties PostgreSQL and refills it from
+  SQLite, so running it again erases live assignments.
+- The app role can still write `open_task_count` directly.
+- Assignments to the same agent wait for each other, because each one
+  updates that agent's row.
+- A replica on the same computer shares its CPU and disk, so it shows
+  less gain than a separate server would.
+
 ## Target look
 
 ![Target look](design/target_look.png)
@@ -443,3 +507,20 @@ alerts, logins and compliance lines are not real.
 - If the ORM is ever used on PostgreSQL, the Agent model needs JSONB
   and BOOLEAN types.
 - events.payload is still TEXT; JSONB on PostgreSQL.
+
+### Measured (my run, 30 Dec 2026, sentinel_large)
+
+| Measurement | Median | p95 |
+|---|---:|---:|
+| Replica lag, 100 commits | 0.40 ms | __ ms (worst __ ms) |
+| 100 assignments, no report | 1.05 ms | 1.40 ms |
+| 100 assignments, report on the primary | 1.05 ms | 1.76 ms |
+| 100 assignments, report on the replica | 1.05 ms | 1.45 ms |
+
+- lost_update.py: without the lock, agent 5's assignment was lost with
+  no error; with FOR UPDATE, B waited 34 ms, then got TaskTaken.
+- Fail halfway: task agent, open_task_count and events were the same
+  before and after.
+- Readers do not block writers, and this laptop has 12 CPUs, so the
+  median did not move; the report on the primary showed in the p95.
+| Replica lag, 100 commits | 0.40 ms | 0.45 ms (worst 1.15 ms) |  

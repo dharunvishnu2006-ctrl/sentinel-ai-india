@@ -2,7 +2,7 @@ import pytest
 
 from src.bootstrap import ensure_fleet_db
 from src.db import FLEET_DB_ENV
-from src.pg import APP_ENV, LARGE_ENV
+from src.pg import APP_ENV, LARGE_ENV, REPORTS_ENV
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -20,3 +20,4 @@ def no_app_database_url(monkeypatch):
     # Hide app URLs: tests stay on SQLite.
     monkeypatch.delenv(APP_ENV, raising=False)
     monkeypatch.delenv(LARGE_ENV, raising=False)
+    monkeypatch.delenv(REPORTS_ENV, raising=False)

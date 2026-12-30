@@ -30,6 +30,7 @@ pages = [
     st.Page("views/command_centre.py", title="Command Centre"),
     st.Page("views/fleet.py", title="Fleet"),
     st.Page("views/insights.py", title="Fleet Insights"),
+    st.Page("views/reports.py", title="Reports"),
     st.Page("views/evolution.py", title="Evolution"),
     st.Page("views/about.py", title="About"),
 ]

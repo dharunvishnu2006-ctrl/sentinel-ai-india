@@ -7,5 +7,8 @@
   agents appear that were silently missing; the degrading flag says
   honestly that 1 in 24 agents trips it by chance.
 - 24 Dec 2026, v2 B3: search "failing" - the notes that say "failed"
-  come up; LIKE finds none.  
-- v2 B4: The same query before and after one index: look at how many rows it had to read.  
+  come up; LIKE finds none.
+- 29 Dec 2026, v2 B4: the same query before and after one index: look
+  at how many rows it had to read.
+- 30 Dec 2026, v2 B5: I stop the app halfway through an assignment, and
+  nothing half-written is left.

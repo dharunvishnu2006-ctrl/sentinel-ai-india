@@ -12,3 +12,4 @@
   at how many rows it had to read.
 - 30 Dec 2026, v2 B5: I stop the app halfway through an assignment, and
   nothing half-written is left.
+- 31 Dec 2026, v2 B6: two hundred agents on one map, and one of them sits far from the res  

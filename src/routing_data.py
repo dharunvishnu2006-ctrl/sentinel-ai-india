@@ -211,6 +211,17 @@ def load_fleet(path: str | Path | None = None) -> Fleet:
     return build_fleet(*read_rows(path))
 
 
+def hour_counts(fleet: Fleet) -> np.ndarray:
+    # Count training tasks (agents, 24).
+    counts = np.zeros((len(fleet.agent_ids), 24))
+    rows = {agent_id: i for i, agent_id in enumerate(fleet.agent_ids)}
+    for task in fleet.train:
+        if task["agent_id"] in rows:
+            hour = datetime.strptime(task["created_at"], DB_TIME).hour
+            counts[rows[task["agent_id"]], hour] += 1
+    return counts
+
+
 def ideal_features(urgency: int) -> np.ndarray:
     # Double speed at urgency one.
     if urgency not in URGENCIES:

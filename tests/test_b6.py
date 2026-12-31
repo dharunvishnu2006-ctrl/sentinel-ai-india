@@ -1,10 +1,27 @@
-"""B6 tests: fleet features, vectors and the score matrix."""
+"""B6 tests: features, vectors, matrix, fleet map and capacity."""
 
+import ast
 from collections import Counter
 
 import numpy as np
 import pytest
 
+from src.balance import (
+    MANY,
+    NONE,
+    ONE,
+    TOTALS,
+    capacity_table,
+    hour_patterns,
+    least_squares,
+    patterns_needed,
+    rebuild,
+    rebuild_error,
+    solve_by_inverse,
+    solve_capacity,
+    training_totals,
+)
+from src.db import ROOT
 from src.fleet_seed import N_AGENTS, N_RECRUITS, TASK_NAMES
 from src.matrix import (
     agent_matrix,
@@ -20,6 +37,13 @@ from src.matrix import (
     undo_routing,
     with_twin,
 )
+from src.pca import (
+    covariance,
+    fit_pca,
+    most_distant,
+    project,
+    unit_features,
+)
 from src.routing_data import (
     FEATURES,
     TAGS,
@@ -27,6 +51,7 @@ from src.routing_data import (
     Scaler,
     build_fleet,
     held_out_start,
+    hour_counts,
     need_flags,
     read_rows,
     split_rows,
@@ -243,3 +268,154 @@ def test_need_flags_rejects_unknown_task():
     assert need_flags("map ports").sum() == 1
     with pytest.raises(ValueError):
         need_flags("make tea")
+
+
+# --- Fleet map --------------------------------------------------------
+
+
+def test_pca_variance_ratio_sums_to_one(fleet):
+    ratio = fit_pca(unit_features(fleet)).ratio
+    assert ratio.sum() == pytest.approx(1)
+    assert (np.diff(ratio) <= 0).all() and (ratio >= 0).all()
+
+
+def test_pca_matches_numpy_cov(fleet):
+    values = unit_features(fleet)
+    ours = covariance(values - values.mean(axis=0))
+    assert np.allclose(ours, np.cov(values, rowvar=False))
+    # Variance along each axis agrees.
+    pca = fit_pca(values)
+    spread = project(values, pca, 7).var(axis=0)
+    assert np.allclose(spread / spread.sum(), pca.ratio)
+
+
+def test_pca_finds_a_known_line():
+    points = np.array([[0.0, 0.0], [1.0, 2.0], [2.0, 4.0]]) + 50
+    pca = fit_pca(points)
+    assert pca.ratio == pytest.approx([1, 0])
+    assert pca.axes[:, 0] == pytest.approx(np.array([1, 2]) / 5**0.5)
+
+
+def test_skipping_centring_changes_first_axis(fleet):
+    values = unit_features(fleet)
+    mean = values.mean(axis=0)
+    right = fit_pca(values).axes[:, 0]
+    wrong = fit_pca(values, centre=False).axes[:, 0]
+    # Uncentred, it points at the mean.
+    assert abs(cosine_similarity(wrong, mean)) > 0.999
+    assert abs(cosine_similarity(right, mean)) < 0.9
+
+
+def test_most_distant_agent_is_furthest(fleet):
+    agent_id, far = most_distant(fleet, fleet.scaled)
+    row = fleet.agent_ids.index(agent_id)
+    assert far == pytest.approx(magnitude(fleet.scaled[row]))
+    assert far == pytest.approx(max(magnitude(v) for v in fleet.scaled))
+
+
+# --- Capacity ---------------------------------------------------------
+
+
+def _busiest(fleet, n):
+    ids = fleet.agent_ids
+    return sorted(ids, key=lambda i: (-fleet.tasks_seen(i), i))[:n]
+
+
+def test_one_solution_recovers_task_counts(fleet):
+    ids = _busiest(fleet, 3)
+    a = capacity_table(fleet, ids, TOTALS[:3])
+    answer = solve_capacity(a, training_totals(fleet, ids, TOTALS[:3]))
+    assert answer.verdict == ONE and answer.usable
+    assert np.allclose(answer.x, [fleet.tasks_seen(i) for i in ids])
+
+
+def test_spare_equations_still_give_one_answer(fleet):
+    ids = _busiest(fleet, 3)
+    a = capacity_table(fleet, ids, TOTALS)
+    answer = solve_capacity(a, training_totals(fleet, ids, TOTALS))
+    assert (answer.verdict, answer.rank_a, answer.rank_ab) == (ONE, 3, 3)
+    assert np.allclose(answer.x, [fleet.tasks_seen(i) for i in ids])
+
+
+def test_no_solution_is_reported(fleet):
+    ids = _busiest(fleet, 3)
+    b = training_totals(fleet, ids, TOTALS)
+    b[0] *= 1.1
+    answer = solve_capacity(capacity_table(fleet, ids, TOTALS), b)
+    assert answer.verdict == NONE and not answer.usable
+    assert answer.rank_ab == answer.rank_a + 1
+    assert np.abs(answer.misses).max() > 0.1
+    # Refuse equal rows, different totals.
+    clash = solve_capacity(np.ones((2, 2)), np.array([1.0, 2.0]))
+    assert clash.verdict == NONE
+
+
+def test_many_solutions_are_reported(fleet):
+    ids = _busiest(fleet, 5)
+    a = capacity_table(fleet, ids, TOTALS[:3])
+    answer = solve_capacity(a, training_totals(fleet, ids, TOTALS[:3]))
+    assert (answer.verdict, answer.free) == (MANY, 2)
+    assert answer.x is None and not answer.usable
+
+
+def test_negative_answer_is_not_usable():
+    a = np.array([[1.0, 1.0], [1.0, 2.0]])
+    answer = solve_capacity(a, np.array([1.0, 3.0]))
+    assert answer.verdict == ONE
+    assert answer.x == pytest.approx([-1, 2])
+    assert not answer.usable
+
+
+def test_least_squares_matches_numpy():
+    rng = np.random.default_rng(2026)
+    a, b = rng.normal(size=(8, 3)), rng.normal(size=8)
+    expected = np.linalg.lstsq(a, b, rcond=None)[0]
+    assert np.allclose(least_squares(a, b), expected)
+    # Repeat a column: rank drops.
+    a = np.column_stack([a, a[:, 0]])
+    expected = np.linalg.lstsq(a, b, rcond=None)[0]
+    assert np.allclose(least_squares(a, b), expected)
+
+
+def test_inverse_agrees_on_an_easy_system():
+    a, b = np.array([[2.0, 1.0], [1.0, 3.0]]), np.array([3.0, 5.0])
+    assert np.allclose(solve_by_inverse(a, b), solve_capacity(a, b).x)
+
+
+# --- Hour-of-day patterns ---------------------------------------------
+
+
+def test_hour_counts_cover_training_tasks(fleet):
+    counts = hour_counts(fleet)
+    assert counts.shape == (200, 24)
+    assert counts.sum() == len(fleet.train)
+    assert counts[0].sum() == fleet.tasks_seen(fleet.agent_ids[0])
+
+
+def test_svd_k_is_smallest_that_keeps_90(fleet):
+    counts = hour_counts(fleet)
+    patterns = hour_patterns(counts)
+    k = patterns_needed(patterns)
+    assert patterns.kept[k - 1] >= 0.9 > patterns.kept[k - 2]
+    error = rebuild_error(counts, rebuild(patterns, k))
+    assert error == pytest.approx((1 - patterns.kept[k - 1]) ** 0.5)
+    assert rebuild_error(counts, rebuild(patterns, 24)) < 1e-12
+    assert patterns_needed(patterns, 1.0) == 24
+
+
+# --- Rules ------------------------------------------------------------
+
+
+def test_maths_modules_avoid_banned_calls():
+    banned = {"cov", "corrcoef", "gradient", "lstsq", "pinv"}
+    for name in ("routing_data", "vectors", "matrix", "pca", "balance"):
+        text = (ROOT / "src" / f"{name}.py").read_text("utf-8")
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in banned, name
+            if isinstance(node, ast.Import):
+                roots = {a.name.split(".")[0] for a in node.names}
+                assert not roots & {"scipy", "sklearn"}, name
+            if isinstance(node, ast.ImportFrom):
+                root = (node.module or "").split(".")[0]
+                assert root not in {"scipy", "sklearn"}, name

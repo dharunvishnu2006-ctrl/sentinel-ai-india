@@ -524,3 +524,33 @@ alerts, logins and compliance lines are not real.
 - Readers do not block writers, and this laptop has 12 CPUs, so the
   median did not move; the report on the primary showed in the p95.
 | Replica lag, 100 commits | 0.40 ms | 0.45 ms (worst 1.15 ms) |  
+
+## v2 B6 — The fleet as numbers
+
+My runs of scripts/measure_b6.py, 31 Dec 2026, standard fleet.
+Training 8,885 tasks, held out 1,207 (the last 7 days before FLEET_NOW).
+
+| Measurement | Result |
+|---|---|
+| Nested loop vs A @ T.T | 316.69 ms vs 0.651 ms (487x); second run 317.68 ms vs 0.631 ms (503x); one run at 6.81 ms (47x) while the laptop was busy |
+| Cosine and Euclidean differ | 11 of 75 task types |
+| Cosine and v1.1 latency differ | 65 of 75 task types |
+| avg_ms share of the unscaled distance | 99.9990% |
+| Variance kept in 2D | 51.4% (the map loses 48.6%) |
+| Most distant agent | agent 49 (144 tasks), 9.77 std |
+| Capacity, 10% more tasks | rank A 3, rank [A\|b] 4: no answer |
+| Solve vs inverse, nearly singular | miss 4.2e-15 vs 5.4e-04; error in x 2.0e-03 vs 2.2e-03 |
+| SVD, agents x hour | k = 9 of 24 keeps 90.2%; rebuild error 31.3% |
+
+- Cosine and Euclidean disagree when an agent points the right way but
+  overshoots: agent 83 for retry delivery (load -2.9 where -1 is ideal).
+- "Differs" is not "better": the task weights are set by hand.
+- Agent 49 is slow and busy, not loaded, and 144 tasks make it a
+  well-supported outlier.
+
+## Later
+
+- Agents with few training tasks win by luck (agent 141: 138 wins on
+  5 tasks). B9-B10 intervals and B11's "few data" label handle it.
+- src/routing_data.py reads SQLite; B11 must point it at the live
+  PostgreSQL fleet.

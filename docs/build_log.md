@@ -126,7 +126,7 @@ What I learned: least privilege; SQLite accepts 'seven', PostgreSQL refuses it; 
 
 Time: about 9.5 hours over three days, mostly due to PostgreSQL bugs and setup hiccups.
 
-v2 B5 – Safe assignment and honest reports
+### v2 B5 – Safe assignment and honest reports
 
 * What Claude Code built: revisions 0004–0005 (nullable `agent_id` with a CHECK that only queued tasks may lack an agent, `open_task_count`, status and count triggers); `assign_task` in one transaction with `fail_halfway`; `lost_update.py`; the Reports page on the replica (ROLLUP, funnel, cohorts); `measure_b5.py`.
 * What I changed, caught or rejected: accepted the CHECK, because a nullable `agent_id` would otherwise allow a running task with no agent. Claude Code resolved a contradiction in the spec by letting only the trigger write the load. Caught that the Reports page still showed tables after the replica stopped, because it kept an open connection; fixed with a fresh connection per load and a test that failed first. Set up the replica myself. My own revision (0006) added a separate time trigger after I found that an update of `finished_at` alone would bypass the status trigger.

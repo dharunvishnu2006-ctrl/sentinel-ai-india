@@ -2,7 +2,6 @@
 
 import ast
 from collections import Counter
-
 import numpy as np
 import pytest
 
@@ -67,6 +66,7 @@ from src.vectors import (
     rank_agents,
     rank_unscaled,
     task_types,
+    top_agents_for,
 )
 
 NOW = "2026-12-14 00:00:00"
@@ -419,3 +419,26 @@ def test_maths_modules_avoid_banned_calls():
             if isinstance(node, ast.ImportFrom):
                 root = (node.module or "").split(".")[0]
                 assert root not in {"scipy", "sklearn"}, name
+
+
+def test_top_agents_tie_by_id(source):
+    rows, agents = source
+    fleet = build_fleet(rows, agents)
+    a = best_agent_for(fleet, "map ports", 1)
+
+    twin_agent = {
+        **next(agent for agent in agents if agent["id"] == a),
+        "id": 999,
+    }
+
+    twin_rows = [{**row, "agent_id": 999} for row in rows if row["agent_id"] == a]
+
+    twin_fleet = build_fleet(
+        rows + twin_rows,
+        agents + [twin_agent],
+    )
+
+    result = top_agents_for(twin_fleet, "map ports", 1, 2)
+
+    assert [agent_id for agent_id, _ in result] == [a, 999]
+    assert result[0][1] == result[1][1]

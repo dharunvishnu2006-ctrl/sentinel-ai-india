@@ -99,6 +99,17 @@ def best_agent_for(fleet: Fleet, name: str, urgency: int) -> int | None:
     return ranking[0][0] if ranking else None
 
 
+def top_agents_for(
+    fleet: Fleet,
+    name: str,
+    urgency: int,
+    n: int,
+) -> Ranking:
+    if n <= 0:
+        return []
+    return rank_agents(fleet, name, urgency)[:n]
+
+
 def nearest_by_latency(fleet: Fleet, name: str) -> int | None:
     # Reuse v1.1 Dijkstra on latency.
     column = FEATURES.index("avg_ms")

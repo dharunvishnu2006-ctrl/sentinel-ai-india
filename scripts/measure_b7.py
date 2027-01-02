@@ -1,6 +1,7 @@
 """Measure B7: every slope against its numeric estimate."""
 
 import sys
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,11 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.backprop import (  # noqa: E402
+    DROPS,
+    chain_gradient,
+    chain_loss,
+)
 from src.bootstrap import ensure_fleet_db  # noqa: E402
 from src.calculus import (  # noqa: E402
     STEP,
@@ -25,7 +31,12 @@ from src.db import fleet_db_path  # noqa: E402
 from src.fleet_seed import FLEET_NOW, SEED  # noqa: E402
 from src.routing_data import (  # noqa: E402
     ROUTING_FEATURES,
+    Fleet,
     RoutingTables,
+    Scaler,
+    build_fleet,
+    candidate_rows,
+    example_tasks,
     held_out_start,
     read_rows,
     split_tables,
@@ -90,18 +101,50 @@ def routing(tables: RoutingTables) -> bool:
     return right < TOLERANCE <= wrong
 
 
+def chain(fleet: Fleet, scaler: Scaler) -> bool:
+    tasks = example_tasks(fleet)
+    w = np.random.default_rng(SEED).normal(size=len(ROUTING_FEATURES))
+    gaps: dict[str | None, list[float]] = {d: [] for d in (None, *DROPS)}
+    sizes = []
+    for task in tasks:
+        table, target = candidate_rows(fleet, task, scaler)
+        sizes.append(len(table))
+        loss = partial(chain_loss, F=table, target=target)
+        numeric = numeric_gradient(loss, w)
+        for drop, found in gaps.items():
+            ours = chain_gradient(w, table, target, drop)
+            found.append(largest_difference(ours, numeric))
+    print(f"Softmax chain on {len(tasks)} tasks, one per name, seed {SEED}")
+    print(f"  weights {w.round(3)}")
+    print(f"  candidate agents per task: {min(sizes)} to {max(sizes)}")
+    right = max(gaps[None])
+    print(f"  largest difference          {right:.1e}  {verdict(right)}")
+    for drop in DROPS:
+        low, high = min(gaps[drop]), max(gaps[drop])
+        title = f"largest, {drop} left out"
+        print(f"  {title:<28}{high:.1e}  {verdict(high)}")
+        print(f"    smallest over the tasks   {low:.1e}  {verdict(low)}")
+    # Demand a catch on every task.
+    caught = all(min(gaps[drop]) >= TOLERANCE for drop in DROPS)
+    return right < TOLERANCE and caught
+
+
 def main() -> int:
     # Print plain numbers, no exponents.
     np.set_printoptions(suppress=True)
     path = fleet_db_path()
     ensure_fleet_db(path)
-    tables = split_tables(read_rows(path)[0])
+    rows, agents = read_rows(path)
+    tables = split_tables(rows)
     data(tables)
     print()
     rules()
     print()
-    # Fail unless the check works.
-    return 0 if routing(tables) else 1
+    routing_ok = routing(tables)
+    print()
+    chain_ok = chain(build_fleet(rows, agents), tables.scaler)
+    # Fail unless both checks work.
+    return 0 if routing_ok and chain_ok else 1
 
 
 if __name__ == "__main__":

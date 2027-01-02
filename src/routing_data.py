@@ -292,6 +292,39 @@ def held_out_rows(
     return tables.held_x, tables.held_y
 
 
+def candidate_rows(
+    fleet: Fleet,
+    task: Row,
+    scaler: Scaler,
+) -> tuple[np.ndarray, int]:
+    # List agents of the needed kind.
+    kind = fleet.kinds[task["agent_id"]]
+    ids = [a for a in fleet.agent_ids if fleet.kinds[a] == kind]
+    rows = [fleet.agent_ids.index(a) for a in ids]
+    if task["agent_id"] not in ids:
+        raise ValueError(f"no history for agent {task['agent_id']}")
+    columns = [FEATURES.index(f) for f in ROUTING_FEATURES[:3]]
+    averages = fleet.raw[rows][:, columns]
+    # Use the tag, not logged cap_match:
+    # only the chosen agent has a log row.
+    # (agents, 20) @ (20,) -> (agents,)
+    owns = fleet.flags[rows] @ need_flags(task["name"])
+    # Join (agents, 3) and (agents, 1).
+    raw = np.hstack([averages, owns[:, None]])
+    return scaler.transform(raw), ids.index(task["agent_id"])
+
+
+def example_tasks(fleet: Fleet) -> list[Row]:
+    # Take the first success per name.
+    start = held_out_start()
+    found: dict[str, Row] = {}
+    for task in fleet.train:
+        known = task["agent_id"] in fleet.agent_ids
+        if known and met_sla(task, start) == 1:
+            found.setdefault(task["name"], task)
+    return [found[name] for name in TASK_NEEDS if name in found]
+
+
 def hour_counts(fleet: Fleet) -> np.ndarray:
     # Count training tasks (agents, 24).
     counts = np.zeros((len(fleet.agent_ids), 24))

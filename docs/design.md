@@ -554,3 +554,31 @@ Training 8,885 tasks, held out 1,207 (the last 7 days before FLEET_NOW).
   5 tasks). B9-B10 intervals and B11's "few data" label handle it.
 - src/routing_data.py reads SQLite; B11 must point it at the live
   PostgreSQL fleet.
+
+## v2 B7 — Slopes you can trust
+
+My run of scripts/measure_b7.py, 2 Jan 2027, standard fleet, seed 2026.
+Training 8,885 tasks (97.11% met SLA), held out 1,207 (96.35%).
+The scaler is fitted on the training rows only.
+
+| Check | Largest analytic-numeric difference |
+|---|---|
+| Product rule, load * (1 - load) | 4.1e-12 |
+| Quotient rule | 2.9e-10 |
+| Routing gradient, 8,885 tasks | 7.9e-11: agree |
+| Routing gradient, the 2 left out | 1.9: caught |
+| Softmax chain, 15 tasks, 40 candidates each | 1.4e-10: agree |
+| Chain, loss slope left out | 3.6e-01 to 3.8: caught on every task |
+| Chain, softmax slope left out | 6.0 to 3.2e+04: caught on every task |
+
+- Always answering 0.9711 already costs 0.0281. S21 must beat that.
+- A gradient check can fail on the numeric side: at p = 0.0012, -log(p)
+  bends so sharply that the numeric slope is off by h²/p³ = 0.0587,
+  exactly the gap the test saw. The test moved to ordinary
+  probabilities; the formula did not change.
+- The chain proves slopes. It is not a trained router.  
+
+## Later
+
+- y counts fast failures as met SLA (time only, as in sla.sql);
+  routing may want "done and on time" as a second target.

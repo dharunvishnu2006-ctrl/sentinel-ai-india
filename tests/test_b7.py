@@ -5,6 +5,17 @@ import ast
 import numpy as np
 import pytest
 
+from src.backprop import (
+    DROPS,
+    back_loss,
+    back_score,
+    back_softmax,
+    chain_gradient,
+    chain_loss,
+    cross_entropy,
+    score,
+    softmax,
+)
 from src.calculus import (
     largest_difference,
     load_score,
@@ -17,8 +28,11 @@ from src.calculus import (
     useful_slope,
 )
 from src.db import ROOT
-from src.fleet_seed import SEED
+from src.fleet_seed import SEED, TASK_NAMES
 from src.routing_data import (
+    build_fleet,
+    candidate_rows,
+    example_tasks,
     held_out_rows,
     met_sla,
     read_rows,
@@ -169,12 +183,95 @@ def test_dropped_factor_is_caught(tables, weights):
     assert largest_difference(wrong, _numeric(tables, weights)) > 0.01
 
 
+# --- Softmax chain ----------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def fleet(fleet_db):
+    return build_fleet(*read_rows(fleet_db))
+
+
+@pytest.fixture(scope="module")
+def examples(fleet, tables):
+    tasks = example_tasks(fleet)
+    return [candidate_rows(fleet, t, tables.scaler) for t in tasks]
+
+
+def _chain_numeric(w, table, target):
+    return numeric_gradient(lambda v: chain_loss(v, table, target), w)
+
+
+def test_one_example_per_task_name(fleet):
+    names = [t["name"] for t in example_tasks(fleet)]
+    seeded = {name for group in TASK_NAMES.values() for name in group}
+    assert len(names) == len(set(names)) and set(names) == seeded
+
+
+def test_candidates_are_one_kind_with_target(fleet, tables):
+    for task in example_tasks(fleet):
+        kind = fleet.kinds[task["agent_id"]]
+        ids = [i for i in fleet.agent_ids if fleet.kinds[i] == kind]
+        table, target = candidate_rows(fleet, task, tables.scaler)
+        assert table.shape == (len(ids), 4)
+        assert ids[target] == task["agent_id"]
+        # Undo the scaling, compare means.
+        raw = tables.scaler.inverse(table)
+        row = fleet.agent_ids.index(task["agent_id"])
+        assert np.allclose(raw[target, :3], fleet.raw[row, :3])
+        assert set(raw[:, 3].round(9)) <= {0.0, 1.0}
+
+
+def test_softmax_sums_to_one_and_survives_large_scores():
+    p = softmax(np.array([1000.0, 1000.0, 0.0]))
+    assert p == pytest.approx([0.5, 0.5, 0])
+    assert softmax(np.array([1.0, 2.0, 3.0])).sum() == pytest.approx(1)
+
+
+def test_each_backward_stage_matches_numeric(weights):
+    rng = np.random.default_rng(SEED)
+    w, table, up = weights[:4], rng.normal(size=(6, 4)), rng.normal(size=6)
+    s = score(w, table)
+    p = softmax(s)
+    numeric = numeric_gradient(lambda v: float(up @ score(v, table)), w)
+    assert largest_difference(back_score(up, table), numeric) < TOLERANCE
+    numeric = numeric_gradient(lambda v: float(up @ softmax(v)), s)
+    assert largest_difference(back_softmax(up, p), numeric) < TOLERANCE
+    # Near zero, -log(p) bends too sharply.
+    p = np.array([0.2, 0.3, 0.5])
+    numeric = numeric_gradient(lambda v: 3 * cross_entropy(v, 2), p)
+    assert largest_difference(back_loss(3.0, p, 2), numeric) < TOLERANCE
+
+
+def test_backprop_chain_matches_numeric(examples, weights):
+    w = weights[:4]
+    for table, target in examples:
+        ours = chain_gradient(w, table, target)
+        numeric = _chain_numeric(w, table, target)
+        assert largest_difference(ours, numeric) < TOLERANCE
+
+
+@pytest.mark.parametrize("drop", DROPS)
+def test_dropped_chain_factor_is_caught(examples, weights, drop):
+    w = weights[:4]
+    for table, target in examples:
+        wrong = chain_gradient(w, table, target, drop_factor=drop)
+        numeric = _chain_numeric(w, table, target)
+        assert largest_difference(wrong, numeric) > 0.01
+
+
+def test_unknown_drop_factor_is_refused(examples, weights):
+    table, target = examples[0]
+    with pytest.raises(ValueError):
+        chain_gradient(weights[:4], table, target, drop_factor="score")
+
+
 # --- Rules ------------------------------------------------------------
 
 
-def test_b7_modules_avoid_banned_calls():
+@pytest.mark.parametrize("name", ["calculus", "backprop"])
+def test_b7_modules_avoid_banned_calls(name):
     banned = {"cov", "corrcoef", "gradient", "lstsq", "pinv"}
-    text = (ROOT / "src" / "calculus.py").read_text("utf-8")
+    text = (ROOT / "src" / f"{name}.py").read_text("utf-8")
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Attribute):
             assert node.attr not in banned

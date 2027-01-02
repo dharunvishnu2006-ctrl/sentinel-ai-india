@@ -140,3 +140,9 @@ Time: about 9.5 hours over three days, mostly due to PostgreSQL bugs and setup h
 * What I changed, caught or rejected: asked for plain pytest instead of parallel test groups; rejected a 10-task minimum (not in the spec; noted under Later); checked that `inv` appears only where the spec wants it. Caught a noisy run (47x instead of ~490x) and recorded all three runs. My own change: `top_agents_for`, with the `n <= 0` check before the slice, and a tie test using a twin agent.
 * What I learned: cosine sees direction, Euclidean sees the gap, so agent 83 overshoots and still wins on cosine; agents with 5 tasks win by luck; agent 49 is slow, busy and real (144 tasks); the map keeps 51.4% and must say so; skipping the centring makes axis 1 point at the mean; solve satisfies the equations better, but no method rescues a nearly singular system.
 * Time: about 2.75 hours (guide estimate: about 3 hours).
+
+### v2 B7 · Slopes you can trust
+* What Claude Code built: calculus.py (numeric derivative and gradient, product and quotient examples, routing_cost and routing_gradient); training_rows() and held_out_rows() with the scaler fitted on training only; backprop.py (score, softmax, cross-entropy, one backward function per stage, drop_factor); measure_b7.py.
+* What I changed, caught or rejected: chose y = time only and queued-past-300 s = missed; caught that it ran pytest in parallel groups again against my instruction; judged its changed test input a fix, not a fudge (the error h²/p³ was predicted and matched). My own change: a hand-calculated gradient test at w = 0, [−4/3, −10/3, −4/3].
+* What I learned: a wrong gradient raises no error, only the numeric check catches it; a check can also fail on the numeric side; X.T @ miss is my Σ in one step; p − y comes from two local slopes multiplied; always guessing 0.9711 costs 0.0281, the number S21 must beat.
+* Time: about 2.75 hours (guide estimate: about 2 hours).

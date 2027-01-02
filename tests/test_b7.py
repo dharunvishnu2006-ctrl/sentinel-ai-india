@@ -278,3 +278,11 @@ def test_b7_modules_avoid_banned_calls(name):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             line = ast.unparse(node)
             assert "scipy" not in line and "sklearn" not in line
+
+
+def test_routing_gradient_by_hand_at_zero():
+    X = np.array([[1, 2, 1], [1, 1, 2], [1, 3, 1]])
+    y = np.array([1, 0, 1])
+    w = np.zeros(3)
+    expected = np.array([-4 / 3, -10 / 3, -4 / 3])
+    assert np.allclose(routing_gradient(w, X, y), expected)

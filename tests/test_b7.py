@@ -1,0 +1,183 @@
+"""B7 tests: routing rows and slopes checked numerically."""
+
+import ast
+
+import numpy as np
+import pytest
+
+from src.calculus import (
+    largest_difference,
+    load_score,
+    load_score_slope,
+    numeric_derivative,
+    numeric_gradient,
+    routing_cost,
+    routing_gradient,
+    useful,
+    useful_slope,
+)
+from src.db import ROOT
+from src.fleet_seed import SEED
+from src.routing_data import (
+    held_out_rows,
+    met_sla,
+    read_rows,
+    split_tables,
+    training_rows,
+)
+
+NOW = "2026-12-14 00:00:00"
+CUTOFF = "2026-12-07 00:00:00"
+TOLERANCE = 1e-6
+
+
+@pytest.fixture(scope="module")
+def rows(fleet_db):
+    return read_rows(fleet_db)[0]
+
+
+@pytest.fixture(scope="module")
+def tables(rows):
+    return split_tables(rows)
+
+
+@pytest.fixture(scope="module")
+def weights():
+    # Stay away from the minimum.
+    return np.random.default_rng(SEED).normal(size=5)
+
+
+# --- Rows and labels --------------------------------------------------
+
+
+def _task(lead_s, created="2026-12-13 12:00:00", status="done"):
+    return {"lead_s": lead_s, "created_at": created, "status": status}
+
+
+def test_sla_label_uses_lead_time_only():
+    assert met_sla(_task(299), NOW) == 1
+    assert met_sla(_task(300), NOW) == 0
+    assert met_sla(_task(20, status="failed"), NOW) == 1
+
+
+def test_unfinished_task_is_missed_once_too_old():
+    assert met_sla(_task(None, "2026-12-13 23:55:00"), NOW) == 0
+    assert met_sla(_task(None, "2026-12-13 23:55:01"), NOW) is None
+
+
+def test_undecided_tasks_are_left_out(rows, tables):
+    young = {
+        **rows[-1],
+        "created_at": "2026-12-13 23:59:00",
+        "started_at": None,
+        "finished_at": None,
+        "lead_s": None,
+    }
+    other = split_tables([*rows, young])
+    assert len(other.held_y) == len(tables.held_y)
+
+
+def test_rows_have_ones_then_scaled_columns(fleet_db, tables):
+    x, y = training_rows(fleet_db)
+    held_x, held_y = held_out_rows(fleet_db)
+    assert x.shape == (len(y), 5) and held_x.shape == (len(held_y), 5)
+    assert (x[:, 0] == 1).all() and (held_x[:, 0] == 1).all()
+    assert np.allclose(x[:, 1:].mean(axis=0), 0)
+    assert np.allclose(x[:, 1:].std(axis=0), 1)
+    assert set(y) == set(held_y) == {0.0, 1.0}
+    assert np.array_equal(x, tables.train_x)
+    assert np.array_equal(held_x, tables.held_x)
+
+
+def test_split_covers_every_seeded_task(rows, tables):
+    before = sum(r["created_at"] < CUTOFF for r in rows)
+    assert len(tables.train_y) == before
+    assert len(tables.held_y) == len(rows) - before
+
+
+def test_held_out_week_not_in_training(rows, tables):
+    poisoned = []
+    for row in rows:
+        if row["created_at"] >= CUTOFF:
+            row = {**row, "load": 1e6, "avg_ms": 1e9, "lead_s": 1e6}
+        poisoned.append(row)
+    other = split_tables(poisoned)
+    assert np.array_equal(other.train_x, tables.train_x)
+    assert np.array_equal(other.train_y, tables.train_y)
+    assert np.array_equal(other.scaler.mean, tables.scaler.mean)
+    assert np.array_equal(other.scaler.std, tables.scaler.std)
+    # Prove the poison would show.
+    assert not np.allclose(other.held_x, tables.held_x)
+    everything = split_tables(poisoned, "2026-12-21 00:00:00")
+    assert not np.allclose(everything.scaler.mean, tables.scaler.mean)
+
+
+# --- Numeric slopes ---------------------------------------------------
+
+
+def test_numeric_derivative_on_known_curve():
+    assert numeric_derivative(lambda x: x**3, 2.0) == pytest.approx(12)
+    assert numeric_derivative(np.sin, 0.0) == pytest.approx(1)
+
+
+def test_numeric_gradient_keeps_weights():
+    w = np.array([1, 2, 3])
+    slopes = numeric_gradient(lambda v: float((v**2).sum()), w)
+    assert slopes == pytest.approx(np.array([2, 4, 6]))
+    assert w.tolist() == [1, 2, 3]
+
+
+def test_largest_difference_refuses_other_shapes():
+    assert largest_difference(np.ones(3), np.array([1, 1, 3])) == 2
+    with pytest.raises(ValueError):
+        largest_difference(np.ones(3), np.ones((3, 1)))
+
+
+@pytest.mark.parametrize("load", [0.0, 0.1, 0.3, 0.5, 0.9])
+def test_product_and_quotient_rules_match_numeric(load):
+    product = numeric_derivative(useful, load)
+    assert useful_slope(load) == pytest.approx(product, abs=TOLERANCE)
+    quotient = numeric_derivative(load_score, load)
+    assert load_score_slope(load) == pytest.approx(quotient, abs=TOLERANCE)
+
+
+# --- Routing cost -----------------------------------------------------
+
+
+def test_routing_cost_by_hand():
+    x = np.array([[1.0, 2.0], [1.0, 0.0]])
+    w, y = np.array([1.0, 1.0]), np.array([1.0, 0.0])
+    # Misses are 2 and 1.
+    assert routing_cost(w, x, y) == 2.5
+    assert routing_gradient(w, x, y).tolist() == [3.0, 4.0]
+
+
+def _numeric(tables, w):
+    x, y = tables.train_x, tables.train_y
+    return numeric_gradient(lambda v: routing_cost(v, x, y), w)
+
+
+def test_gradient_matches_numeric(tables, weights):
+    ours = routing_gradient(weights, tables.train_x, tables.train_y)
+    numeric = _numeric(tables, weights)
+    assert largest_difference(ours, numeric) < TOLERANCE
+
+
+def test_dropped_factor_is_caught(tables, weights):
+    x, y = tables.train_x, tables.train_y
+    wrong = routing_gradient(weights, x, y, drop_factor=True)
+    assert largest_difference(wrong, _numeric(tables, weights)) > 0.01
+
+
+# --- Rules ------------------------------------------------------------
+
+
+def test_b7_modules_avoid_banned_calls():
+    banned = {"cov", "corrcoef", "gradient", "lstsq", "pinv"}
+    text = (ROOT / "src" / "calculus.py").read_text("utf-8")
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in banned
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            line = ast.unparse(node)
+            assert "scipy" not in line and "sklearn" not in line

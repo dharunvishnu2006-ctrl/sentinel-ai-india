@@ -13,6 +13,7 @@ SELECT t.id AS task_id,
        r.load,
        r.avg_ms,
        r.success_rate,
+       r.cap_match,
        unixepoch(t.started_at) - unixepoch(t.created_at) AS wait_s,
        unixepoch(t.finished_at) - unixepoch(t.started_at) AS run_s,
        unixepoch(t.finished_at) - unixepoch(t.created_at) AS lead_s

@@ -30,6 +30,8 @@ FEATURES = (
     "breach_share",
     "task_count",
 )
+# B7: inputs to the routing cost.
+ROUTING_FEATURES = ("load", "avg_ms", "success_rate", "cap_match")
 TAGS = tuple(tag for tags in CAPABILITIES.values() for tag in tags)
 
 # Name the tag each task needs.
@@ -209,6 +211,85 @@ def read_rows(
 
 def load_fleet(path: str | Path | None = None) -> Fleet:
     return build_fleet(*read_rows(path))
+
+
+# --- Routing table (B7) -----------------------------------------------
+
+
+@dataclass(frozen=True)
+class RoutingTables:
+    train_x: np.ndarray  # (training tasks, 5)
+    train_y: np.ndarray  # (training tasks,)
+    held_x: np.ndarray  # (held-out tasks, 5)
+    held_y: np.ndarray  # (held-out tasks,)
+    scaler: Scaler  # four means, four deviations
+
+
+def met_sla(row: Row, as_of: str) -> float | None:
+    # Judge on time, not status.
+    if row["lead_s"] is not None:
+        return float(row["lead_s"] < BREACH_S)
+    made = datetime.strptime(row["created_at"], DB_TIME)
+    age = datetime.strptime(as_of, DB_TIME) - made
+    # Return None while still undecided.
+    return 0.0 if age.total_seconds() >= BREACH_S else None
+
+
+def _labelled(
+    rows: Sequence[Row],
+    as_of: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    # Keep rows with a known label.
+    table: list[list[float]] = []
+    labels: list[float] = []
+    for row in rows:
+        label = met_sla(row, as_of)
+        if label is not None:
+            table.append([float(row[f]) for f in ROUTING_FEATURES])
+            labels.append(label)
+    shape = (len(table), len(ROUTING_FEATURES))
+    return np.array(table).reshape(shape), np.array(labels)
+
+
+def with_ones(scaled: np.ndarray) -> np.ndarray:
+    # Join (n, 1) and (n, 4).
+    return np.hstack([np.ones((len(scaled), 1)), scaled])
+
+
+def split_tables(
+    rows: Sequence[Row],
+    now: str = FLEET_NOW,
+) -> RoutingTables:
+    # Fit the scaler on training only.
+    train, held = split_rows(rows, now)
+    train_raw, train_y = _labelled(train, held_out_start(now))
+    held_raw, held_y = _labelled(held, now)
+    if not len(train_raw):
+        raise ValueError("no training task has a known label")
+    scaler = Scaler.fit(train_raw)
+    return RoutingTables(
+        train_x=with_ones(scaler.transform(train_raw)),
+        train_y=train_y,
+        held_x=with_ones(scaler.transform(held_raw)),
+        held_y=held_y,
+        scaler=scaler,
+    )
+
+
+def training_rows(
+    path: str | Path | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    # Return X (n, 5), y (n,).
+    tables = split_tables(read_rows(path)[0])
+    return tables.train_x, tables.train_y
+
+
+def held_out_rows(
+    path: str | Path | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    # Scale with the training numbers.
+    tables = split_tables(read_rows(path)[0])
+    return tables.held_x, tables.held_y
 
 
 def hour_counts(fleet: Fleet) -> np.ndarray:
